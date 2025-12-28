@@ -21,6 +21,7 @@ public class SecurityConfig {
     private JwtAuthenticationFilter jwtAuthenticationFilter;
 
     private static final String[] WHITE_LIST_URLS = {
+        "/",
         "/v3/api-docs/**",
         "/swagger-ui/**",
         "/api/**",
