@@ -15313,3 +15313,738 @@ Which of the above would you like me to implement next?
 
 ---
 
+_**User (2025-12-10 10:09Z)**_
+
+There's a flaw. In our loan_accounts, staus is recorded as repayment completed even tho the repayment of loan 1 is not complete and it has only paid the penalty and part of the interest. 
+
+
+
+Also, let us have a dedicated table to for just loan transactions to show that the total amount disbursed is tracked and ought to be refunded back to the master loan account regardless of charges or penalties
+
+---
+
+_**Agent (model gpt-5-mini, mode Agent)**_
+
+
+
+---
+
+
+
+---
+
+I'll inspect the loan account and repayment-related classes to find where status is set and where ledger/repayment logic lives, then propose TODOs and next edits. I'll read the `LoanAccount`, `LoanRepaymentService`, `FinalApprovalService`, and `TransactionLedger` files.
+
+---
+
+<tool-use data-tool-type="read" data-tool-name="read_file">
+<details><summary>Tool use: **read_file** • Read file: src/main/java/com/example/authentication/model/LoanAccount.java</summary>
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="read" data-tool-name="read_file">
+<details><summary>Tool use: **read_file** • Read file: src/main/java/com/example/authentication/service/LoanRepaymentService.java</summary>
+
+</details>
+</tool-use>
+
+---
+
+<think><details><summary>Thought Process</summary>
+**Identifying status update**
+
+I need to find out where the status REPAYMENT_COMPLETED is set. My first step will be to search for functions like setStatus or LoanStatus in the code. It’ll help me understand how and where this status gets updated. Once I locate it, I can dig deeper into the logic behind this update. Let's see what I can uncover!</details></think>
+
+---
+
+<tool-use data-tool-type="search" data-tool-name="grep">
+<details>
+<summary>Tool use: **grep** • Grep for "setStatus(" • 0 matches</summary>
+
+Output mode: content
+
+
+_No matches found_
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="search" data-tool-name="grep">
+<details>
+<summary>Tool use: **grep** • Grep for "REPAYMENT_COMPLETED" • 4 matches</summary>
+
+Output mode: content
+
+
+| File | Content | Line |
+|------|------|------|
+| `.\src\main\java\com\example\authentication\service\LoanBalanceService.java` | `loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_COMPLETED);` | L61 |
+| `.\src\main\java\com\example\authentication\service\LoanBalanceService.java` | `log.info("Loan \{} fully paid and marked as REPAYMENT_COMPLETED", loanAppId);` | L63 |
+| `.\src\main\java\com\example\authentication\model\LoanAccount.java` | `PENDING, APPROVED, DISBURSED, REPAYMENT_ONGOING, REPAYMENT_COMPLETED` | L76 |
+| `.\src\main\java\com\example\authentication\model\LoanApplication.java` | `// PENDING, APPROVED, DISBURSED, REPAYMENT_ONGOING, REPAYMENT_COMPLETED` | L131 |
+
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="read" data-tool-name="read_file">
+<details><summary>Tool use: **read_file** • Read file: src/main/java/com/example/authentication/service/LoanBalanceService.java</summary>
+
+</details>
+</tool-use>
+
+---
+
+<think><details><summary>Thought Process</summary>
+**Analyzing loan balance status**
+
+I noticed that in the LoanBalanceService.updateBalanceAfterRepayment function, the status changes to REPAYMENT_COMPLETED when newBalance is zero. However, in this user's case, they've only paid a penalty and part of the interest, yet the status shows repayment completed. This suggests that the currentBalance might be set to zero incorrectly while the principal remains outstanding. 
+
+I'm wondering if there was a miscalculation regarding the repayment amount and if repayments are being mis-tagged. The user also wants to add a table for loan transactions to track disbursements and refunds, so I'll propose ensuring that LoanAccount.status reflects outstanding principal and interest accurately, rather than just the currentBalance.
+**Defining repayment completion**
+
+I need to clarify that the status REPAYMENT_COMPLETED should only apply when the outstanding total repayment, which includes both principal and total interest, is less than or equal to the total repaid amount. Currently, getTotalRepaymentsMade sums ledger entries marked as "Repayment." However, in automatic repayments, principal transfers may be operating differently. 
+
+To create a more robust check, I think we could compute the total repayment from loan app information and compare it to the total repaid. It might also help to directly sum transfers from the loan account. The simplest change might be to modify isLoanFullyPaid and updateBalanceAfterRepayment to check if the outstanding repayment is less than or equal to zero instead of relying solely on currentBalance.
+**Updating loan repayment logic**
+
+Currently, the updateBalanceAfterRepayment method reduces the currentBalance and marks it as repaid when newBalance is zero. I think we should change the logic to mark REPAYMENT_COMPLETED only if getOutstandingTotalRepayment returns zero. Additionally, we should set the status to REPAYMENT_ONGOING if any repayments exist (totalRepaid > 0). 
+
+It seems we also need to introduce a new LoanDisbursement or LoanTransaction table to record details like amount disbursed and other relevant information. This could help track the total disbursed amount and ensure it can be properly refunded back to the master loan account, addressing the user’s request.
+**Implementing loan disbursement entity**
+
+I’m thinking we need to create a new entity, like LoanDisbursementTransaction or LoanTransaction, with essential columns: id, loanAppId, loanAccountNumber, disbursedAmount, disbursementDate, refundedAmount, refundedAt, and notes. 
+
+It’ll also be crucial to create a repository and modify the FinalApprovalService to save a record upon disbursement. I should consider adding a scheduled or manual endpoint for refunds to the master loan account as needed. For now, my priority is establishing the entity, repository, and persistence during fund movements. 
+
+Before making code changes, I must reconcile the TODO list to ensure it’s up to date, completing tasks like “Fix loan status update logic” and “Add LoanDisbursement entity + repo.”
+**Updating the TODO list and making changes**
+
+I need to create a todo_write with merge set to true to update the current task list. I should keep the existing task as "in_progress," but also add two new tasks. One of these should be to fix the loan status determination logic and set it as in_progress. Since we can only have one task labeled in_progress at a time, I think I need to mark the current task as pending.
+
+After updating the TODOs, I’ll shift focus to modifying the LoanBalanceService method, ensuring it correctly marks REPAYMENT_COMPLETED based on outstanding total repayments calculated through getOutstandingTotalRepayment, alongside creating the LoanTransaction entity and updating FinalApprovalService to persist updates when disbursing.</details></think>
+
+---
+
+<tool-use data-tool-type="read" data-tool-name="read_file">
+<details><summary>Tool use: **read_file** • Read file: src/main/java/com/example/authentication/service/FinalApprovalService.java</summary>
+
+</details>
+</tool-use>
+
+---
+
+
+
+---
+
+<tool-use data-tool-type="task" data-tool-name="todo_write">
+<details><summary>Tool use: **todo_write** • Todo List</summary>
+
+- [ ] Update TransactionLedger model to include explicit debit/credit accountType and reference fields
+- [x] Prevent duplicate daily penalty ledger entries (idempotency check)
+- [x] Implement partial deduction logic for overdue loans (deduct available funds, allocate to interest then principal)
+- [ ] Add optional DB-level uniqueness guard for daily penalty writes
+- [x] Reconcile duplicate penalty ledger rows
+- [x] Add debit/credit filter and compute debit/credit totals for transaction endpoints
+- [-] Fix loan status update logic to use outstanding total repayment
+- [ ] Add LoanTransaction entity and repository and persist disbursements in FinalApprovalService
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="unknown" data-tool-name="apply_patch">
+<details>
+<summary>Tool use: **apply_patch**</summary>
+
+
+Parameters:
+
+```json
+{
+  "relativeWorkspacePath": "src/main/java/com/example/authentication/service/LoanBalanceService.java"
+}
+```
+Additional data:
+
+```json
+{
+  "codeblockId": "780bfb8c-cfd8-4194-86b7-e358b3213a42"
+}
+```
+Result:
+
+```json
+{
+  "diff": {
+    "chunks": [
+      {
+        "diffString": "          \r\n          // CORRECT STATUS UPDATES:\r\n-         if (newBalance.compareTo(BigDecimal.ZERO) == 0) {\r\n-             // Loan fully paid\r\n-             loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_COMPLETED);\r\n-             loanAccountRepo.save(loanAccount);\r\n-             log.info(\"Loan {} fully paid and marked as REPAYMENT_COMPLETED\", loanAppId);\r\n-         } else if (loanAccount.getStatus() == LoanAccount.LoanStatus.DISBURSED) {\r\n-             // First repayment - transition to ongoing\r\n-             loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_ONGOING);\r\n-             loanAccountRepo.save(loanAccount);\r\n-             log.info(\"Loan {} status updated to REPAYMENT_ONGOING\", loanAppId);\r\n+         // Determine completion based on outstanding total repayment (principal + total interest)\r\n+         try {\r\n+             BigDecimal outstanding = getOutstandingTotalRepayment(loanAppId);\r\n+             BigDecimal totalRepaid = getTotalRepaymentsMade(loanAppId);\r\n+ \r\n+             if (outstanding.compareTo(BigDecimal.ZERO) == 0) {\r\n+                 // Loan fully paid (all expected repayment covered)\r\n+                 loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_COMPLETED);\r\n+                 loanAccountRepo.save(loanAccount);\r\n+                 log.info(\"Loan {} fully paid and marked as REPAYMENT_COMPLETED\", loanAppId);\r\n+             } else if (totalRepaid.compareTo(BigDecimal.ZERO) &gt; 0 &amp;&amp; loanAccount.getStatus() == LoanAccount.LoanStatus.DISBURSED) {\r\n+                 // Some repayment has been made, transition to ongoing\r\n+                 loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_ONGOING);\r\n+                 loanAccountRepo.save(loanAccount);\r\n+                 log.info(\"Loan {} status updated to REPAYMENT_ONGOING\", loanAppId);\r\n+             }\r\n+         } catch (Exception e) {\r\n+             // If any error occurs when computing outstanding amounts, log and keep existing status\r\n+             log.warn(\"Unable to reconcile repayment status for loan {}: {}\", loanAppId, e.getMessage());\r\n          }\r\n      }\r",
+        "oldStart": 57,
+        "newStart": 57,
+        "oldLines": 14,
+        "newLines": 23,
+        "linesRemoved": 10,
+        "linesAdded": 19
+      }
+    ],
+    "editor": "EDITOR_AI"
+  },
+  "shouldAutoFixLints": true,
+  "resultForModel": "Success. Updated the following files:\nM src/main/java/com/example/authentication/service/LoanBalanceService.java",
+  "contentsAfterEdit": "package com.example.authentication.service;\r\n\r\nimport com.example.authentication.model.*;\r\nimport com.example.authentication.repository.*;\r\nimport lombok.extern.slf4j.Slf4j;\r\nimport org.springframework.beans.factory.annotation.Autowired;\r\nimport org.springframework.stereotype.Service;\r\nimport org.springframework.transaction.annotation.Transactional;\r\n\r\nimport java.math.BigDecimal;\r\nimport java.math.RoundingMode;\r\nimport java.time.LocalDate;\r\nimport java.util.HashMap;\r\nimport java.util.List;\r\nimport java.util.Map;\r\nimport java.util.stream.Collectors;\r\n\r\n@Service\r\n@Transactional\r\n@Slf4j\r\npublic class LoanBalanceService {\r\n    \r\n    @Autowired\r\n    private LoanAccountRepository loanAccountRepo;\r\n    \r\n    @Autowired\r\n    private TransactionLedgerRepository ledgerRepo;\r\n    \r\n    @Autowired\r\n    private LoanApplicationRepository loanAppRepo;\r\n    \r\n    @Autowired\r\n    private AdminConfigurationService adminConfigService;\r\n\r\n    /**\r\n     * Get current balance for a loan\r\n     */\r\n    public BigDecimal getCurrentBalance(Long loanAppId) {\r\n        LoanAccount loanAccount = getLoanAccount(loanAppId);\r\n        return loanAccount.getCurrentBalance();\r\n    }\r\n\r\n    /**\r\n     * Update balance after repayment\r\n     */\r\n    public void updateBalanceAfterRepayment(Long loanAppId, BigDecimal repaymentAmount) {\r\n        LoanAccount loanAccount = getLoanAccount(loanAppId);\r\n        \r\n        BigDecimal newBalance = loanAccount.getCurrentBalance().subtract(repaymentAmount);\r\n        \r\n        if (newBalance.compareTo(BigDecimal.ZERO) &lt; 0) {\r\n            throw new RuntimeException(\"Repayment amount exceeds loan balance\");\r\n        }\r\n        \r\n        loanAccount.setCurrentBalance(newBalance);\r\n        loanAccountRepo.save(loanAccount);\r\n        \r\n        // CORRECT STATUS UPDATES:\r\n        // Determine completion based on outstanding total repayment (principal + total interest)\r\n        try {\r\n            BigDecimal outstanding = getOutstandingTotalRepayment(loanAppId);\r\n            BigDecimal totalRepaid = getTotalRepaymentsMade(loanAppId);\r\n\r\n            if (outstanding.compareTo(BigDecimal.ZERO) == 0) {\r\n                // Loan fully paid (all expected repayment covered)\r\n                loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_COMPLETED);\r\n                loanAccountRepo.save(loanAccount);\r\n                log.info(\"Loan {} fully paid and marked as REPAYMENT_COMPLETED\", loanAppId);\r\n            } else if (totalRepaid.compareTo(BigDecimal.ZERO) &gt; 0 &amp;&amp; loanAccount.getStatus() == LoanAccount.LoanStatus.DISBURSED) {\r\n                // Some repayment has been made, transition to ongoing\r\n                loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_ONGOING);\r\n                loanAccountRepo.save(loanAccount);\r\n                log.info(\"Loan {} status updated to REPAYMENT_ONGOING\", loanAppId);\r\n            }\r\n        } catch (Exception e) {\r\n            // If any error occurs when computing outstanding amounts, log and keep existing status\r\n            log.warn(\"Unable to reconcile repayment status for loan {}: {}\", loanAppId, e.getMessage());\r\n        }\r\n    }\r\n    /**\r\n     * Get total repayments made so far\r\n     */\r\n    public BigDecimal getTotalRepaymentsMade(Long loanAppId) {\r\n        List&lt;TransactionLedger&gt; repayments = ledgerRepo.findByLoanAccountNumberAndParticularsContaining(\r\n            \"LN\" + loanAppId + \"_LOAN\", \"Repayment\"\r\n        );\r\n        \r\n        return repayments.stream()\r\n            .filter(txn -&gt; \"C\".equals(txn.getParticularType())) // Credit entries to loan account\r\n            .map(TransactionLedger::getAmount)\r\n            .reduce(BigDecimal.ZERO, BigDecimal::add);\r\n    }\r\n\r\n    /**\r\n     * Get actual repayment history (real payments made)\r\n     */\r\n    public List&lt;Map&lt;String, Object&gt;&gt; getActualRepaymentHistory(Long loanAppId) {\r\n        List&lt;TransactionLedger&gt; repaymentTxns = ledgerRepo.findByLoanAccountNumberAndParticularsContaining(\r\n            \"LN\" + loanAppId + \"_LOAN\", \"Repayment\"\r\n        );\r\n        \r\n        return repaymentTxns.stream()\r\n            .filter(txn -&gt; \"C\".equals(txn.getParticularType())) // Credit entries to loan account\r\n            .map(txn -&gt; {\r\n                Map&lt;String, Object&gt; repayment = new HashMap&lt;&gt;();\r\n                repayment.put(\"date\", txn.getTransactionDate());\r\n                repayment.put(\"amount\", txn.getAmount());\r\n                repayment.put(\"type\", txn.getParticulars());\r\n                repayment.put(\"reference\", \"TXN_\" + txn.getId());\r\n                return repayment;\r\n            })\r\n            .collect(Collectors.toList());\r\n    }\r\n\r\n    /**\r\n     * Get repayment progress summary\r\n     */\r\n    public Map&lt;String, Object&gt; getRepaymentProgress(Long loanAppId) {\r\n        LoanAccount loanAccount = getLoanAccount(loanAppId);\r\n        BigDecimal currentBalance = loanAccount.getCurrentBalance();\r\n        BigDecimal totalAmount = loanAccount.getTotalLoanAmount();\r\n        BigDecimal totalRepaid = getTotalRepaymentsMade(loanAppId);\r\n        BigDecimal expectedMonthly = calculateExpectedMonthlyPayment(loanAppId);\r\n        \r\n        Map&lt;String, Object&gt; progress = new HashMap&lt;&gt;();\r\n        progress.put(\"currentBalance\", currentBalance);\r\n        progress.put(\"totalAmount\", totalAmount);\r\n        progress.put(\"totalRepaid\", totalRepaid);\r\n        progress.put(\"expectedMonthlyPayment\", expectedMonthly);\r\n        \r\n        // Calculate percentage paid\r\n        if (totalAmount.compareTo(BigDecimal.ZERO) &gt; 0) {\r\n            BigDecimal percentagePaid = totalRepaid.divide(totalAmount, 4, RoundingMode.HALF_UP)\r\n                .multiply(new BigDecimal(\"100\"));\r\n            progress.put(\"percentagePaid\", percentagePaid);\r\n        } else {\r\n            progress.put(\"percentagePaid\", BigDecimal.ZERO);\r\n        }\r\n        \r\n        progress.put(\"status\", loanAccount.getStatus());\r\n        progress.put(\"loanAccountNumber\", loanAccount.getLoanAccountNumber());\r\n        \r\n        return progress;\r\n    }\r\n\r\n/**\r\n * Get detailed loan repayment breakdown with interest calculation\r\n */\r\npublic Map&lt;String, Object&gt; getLoanRepaymentBreakdown(Long loanAppId) {\r\n    LoanApplication loanApp = loanAppRepo.findById(loanAppId)\r\n        .orElseThrow(() -&gt; new RuntimeException(\"Loan application not found\"));\r\n    \r\n    LoanAccount loanAccount = getLoanAccount(loanAppId);\r\n    BigDecimal currentBalance = loanAccount.getCurrentBalance();\r\n    BigDecimal interestRate = getInterestRate();\r\n    Integer remainingMonths = getRemainingPayments(loanAppId, calculateMonthlyRepayment(loanApp));\r\n    \r\n    // Use 15% as MONTHLY interest rate on FULL original principal\r\n    BigDecimal monthlyInterestRate = interestRate.divide(new BigDecimal(\"100\")); // 0.15 for 15%\r\n    \r\n    // Calculate monthly interest on FULL original principal (not current balance)\r\n    BigDecimal originalPrincipal = loanApp.getAmount();\r\n    BigDecimal monthlyInterest = originalPrincipal.multiply(monthlyInterestRate);\r\n    \r\n    // Calculate monthly principal payment\r\n    BigDecimal monthlyPrincipal = originalPrincipal.divide(\r\n        new BigDecimal(loanApp.getDurationMonths() != null ? loanApp.getDurationMonths() : 12), \r\n        2, RoundingMode.HALF_UP\r\n    );\r\n    \r\n    BigDecimal monthlyPayment = monthlyPrincipal.add(monthlyInterest);\r\n    \r\n    Map&lt;String, Object&gt; breakdown = new HashMap&lt;&gt;();\r\n    breakdown.put(\"currentBalance\", currentBalance);\r\n    breakdown.put(\"monthlyPayment\", monthlyPayment);\r\n    breakdown.put(\"interestPortion\", monthlyInterest);\r\n    breakdown.put(\"principalPortion\", monthlyPrincipal);\r\n    breakdown.put(\"interestRate\", interestRate);\r\n    breakdown.put(\"interestRateType\", \"MONTHLY\");\r\n    breakdown.put(\"remainingPayments\", remainingMonths);\r\n    breakdown.put(\"nextDueDate\", calculateNextDueDate(loanApp));\r\n    breakdown.put(\"isOverdue\", isLoanOverdue(loanApp));\r\n    \r\n    if (isLoanOverdue(loanApp)) {\r\n        long days = calculateDaysOverdue(loanApp.getMaturityDate(), LocalDate.now());\r\n        breakdown.put(\"daysOverdue\", days); // numeric count (days)\r\n        breakdown.put(\"daysOverdueCount\", days);\r\n    }\r\n    \r\n    // Add repayment totals and remaining outstanding amount for clarity\r\n    BigDecimal totalRepaid = getTotalRepaymentsMade(loanAppId);\r\n    BigDecimal remaining = getOutstandingTotalRepayment(loanAppId);\r\n    breakdown.put(\"totalRepaid\", totalRepaid);\r\n    breakdown.put(\"remaining\", remaining);\r\n    \r\n    return breakdown;\r\n}\r\n    /**\r\n     * Calculate remaining payments (how many months left)\r\n     */\r\n    public int getRemainingPayments(Long loanAppId, BigDecimal monthlyPayment) {\r\n        BigDecimal currentBalance = getCurrentBalance(loanAppId);\r\n        if (monthlyPayment.compareTo(BigDecimal.ZERO) &lt;= 0) {\r\n            return 0;\r\n        }\r\n        return (int) Math.ceil(currentBalance.divide(monthlyPayment, 2, RoundingMode.HALF_UP).doubleValue());\r\n    }\r\n\r\n    /**\r\n     * Calculate expected monthly payment based on original loan terms\r\n     */\r\n    public BigDecimal calculateExpectedMonthlyPayment(Long loanAppId) {\r\n        LoanApplication loanApp = loanAppRepo.findById(loanAppId)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Loan application not found\"));\r\n        return calculateMonthlyRepayment(loanApp);\r\n    }\r\n\r\n    private BigDecimal calculateMonthlyRepayment(LoanApplication loan) {\r\n        BigDecimal principal = loan.getAmount(); // FULL principal\r\n        BigDecimal interestRate = getInterestRate();\r\n        Integer durationMonths = loan.getDurationMonths() != null ? loan.getDurationMonths() : 12;\r\n        \r\n        // Use 15% as MONTHLY interest rate\r\n        BigDecimal monthlyInterestRate = interestRate.divide(new BigDecimal(\"100\")); // 0.15 for 15%\r\n        \r\n        // Monthly interest on full principal\r\n        BigDecimal monthlyInterest = principal.multiply(monthlyInterestRate);\r\n        \r\n        // Monthly principal payment\r\n        BigDecimal monthlyPrincipal = principal.divide(new BigDecimal(durationMonths), 2, RoundingMode.HALF_UP);\r\n        \r\n        return monthlyPrincipal.add(monthlyInterest);\r\n    }\r\n    \r\n    private BigDecimal calculateMonthlyInterest(LoanApplication loan, BigDecimal interestRate) {\r\n        // Use FULL original principal for interest calculation, not current balance\r\n        BigDecimal originalPrincipal = loan.getAmount();\r\n        BigDecimal monthlyInterestRate = interestRate.divide(new BigDecimal(\"100\")); // 0.15 for 15%\r\n        return originalPrincipal.multiply(monthlyInterestRate).setScale(2, RoundingMode.HALF_UP);\r\n    }\r\n\r\n    private LocalDate calculateNextDueDate(LoanApplication loan) {\r\n        LocalDate today = LocalDate.now();\r\n        if (loan.getMaturityDate().isAfter(today)) {\r\n            return loan.getMaturityDate();\r\n        }\r\n        \r\n        // If overdue, next due date is 1st of next month\r\n        return today.withDayOfMonth(1).plusMonths(1);\r\n    }\r\n\r\n    private boolean isLoanOverdue(LoanApplication loan) {\r\n        return loan.getMaturityDate().isBefore(LocalDate.now());\r\n    }\r\n\r\n    /**\r\n     * Get the total outstanding amount (total repayment remaining = totalRepayment - totalRepaid)\r\n     */\r\n    public BigDecimal getOutstandingTotalRepayment(Long loanAppId) {\r\n        LoanApplication loanApp = loanAppRepo.findById(loanAppId)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Loan application not found\"));\r\n\r\n        BigDecimal principal = loanApp.getAmount();\r\n        BigDecimal interestRate = getInterestRate();\r\n        Integer durationMonths = loanApp.getDurationMonths() != null ? loanApp.getDurationMonths() : 12;\r\n\r\n        BigDecimal monthlyInterest = principal.multiply(interestRate.divide(new BigDecimal(\"100\")));\r\n        BigDecimal totalInterest = monthlyInterest.multiply(new BigDecimal(durationMonths));\r\n        BigDecimal totalRepayment = principal.add(totalInterest);\r\n\r\n        BigDecimal totalRepaid = getTotalRepaymentsMade(loanAppId);\r\n        BigDecimal outstanding = totalRepayment.subtract(totalRepaid);\r\n        return outstanding.max(BigDecimal.ZERO);\r\n    }\r\n\r\n    /**\r\n     * Get remaining interest not yet transferred to master (approximation)\r\n     */\r\n    public BigDecimal getRemainingInterest(Long loanAppId) {\r\n        LoanApplication loanApp = loanAppRepo.findById(loanAppId)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Loan application not found\"));\r\n\r\n        BigDecimal principal = loanApp.getAmount();\r\n        BigDecimal interestRate = getInterestRate();\r\n        Integer durationMonths = loanApp.getDurationMonths() != null ? loanApp.getDurationMonths() : 12;\r\n\r\n        BigDecimal monthlyInterest = principal.multiply(interestRate.divide(new BigDecimal(\"100\")));\r\n        BigDecimal totalInterest = monthlyInterest.multiply(new BigDecimal(durationMonths));\r\n\r\n        // Sum interest amounts that have already been transferred to master interest account (MINT001)\r\n        BigDecimal interestPaid = ledgerRepo.findByLoanAccountNumberContaining(\"LN\" + loanAppId + \"_\")\r\n            .stream()\r\n            .filter(tx -&gt; tx.getParticulars() != null &amp;&amp; tx.getParticulars().toLowerCase().contains(\"interest\"))\r\n            .filter(tx -&gt; \"C\".equals(tx.getParticularType()) &amp;&amp; \"MINT001\".equals(tx.getDestinationAccount()))\r\n            .map(TransactionLedger::getAmount)\r\n            .reduce(BigDecimal.ZERO, BigDecimal::add);\r\n\r\n        BigDecimal remaining = totalInterest.subtract(interestPaid);\r\n        return remaining.max(BigDecimal.ZERO);\r\n    }\r\n\r\n    private long calculateDaysOverdue(LocalDate maturityDate, LocalDate today) {\r\n        LocalDate yesterday = today.minusDays(1);\r\n        \r\n        if (maturityDate.isAfter(yesterday)) {\r\n            return 0;\r\n        }\r\n        \r\n        return java.time.temporal.ChronoUnit.DAYS.between(maturityDate, yesterday) + 1;\r\n    }\r\n\r\n    private BigDecimal getInterestRate() {\r\n        try {\r\n            FeeConfiguration interestFee = adminConfigService.getFeeConfiguration(FeeConfiguration.FeeType.INTEREST_FEE);\r\n            return interestFee.getPercentageValue();\r\n        } catch (Exception e) {\r\n            log.warn(\"Using fallback interest rate due to configuration error: {}\", e.getMessage());\r\n            return new BigDecimal(\"15.00\"); // Fallback default\r\n        }\r\n    }\r\n\r\n    private LoanAccount getLoanAccount(Long loanAppId) {\r\n        return loanAccountRepo.findByLoanApplicationIdAndAccountType(\r\n            loanAppId, LoanAccount.AccountType.LOAN_ACCOUNT\r\n        ).stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Loan account not found for application: \" + loanAppId));\r\n    }\r\n\r\n// In LoanBalanceService\r\npublic void updateBalanceAfterPenalty(Long loanAppId, BigDecimal penaltyAmount) {\r\n    List&lt;LoanAccount&gt; loanAccounts = loanAccountRepo.findByLoanApplicationIdAndAccountType(\r\n        loanAppId, LoanAccount.AccountType.LOAN_ACCOUNT);\r\n    \r\n    if (loanAccounts == null || loanAccounts.isEmpty()) {\r\n        throw new RuntimeException(\"Loan account not found\");\r\n    }\r\n    \r\n    LoanAccount loanAccount = loanAccounts.get(0);\r\n    \r\n    // DECREASE the loan balance by penalty amount\r\n    loanAccount.setCurrentBalance(loanAccount.getCurrentBalance().subtract(penaltyAmount));\r\n    loanAccountRepo.save(loanAccount);\r\n}\r\n}"
+}
+```
+User decision: **accepted**
+
+Status: **completed**
+
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="unknown" data-tool-name="apply_patch">
+<details>
+<summary>Tool use: **apply_patch**</summary>
+
+
+Parameters:
+
+```json
+{
+  "relativeWorkspacePath": "src/main/java/com/example/authentication/model/LoanTransaction.java"
+}
+```
+Additional data:
+
+```json
+{
+  "codeblockId": "6c0865af-d887-42dc-8481-8a0e22ee438a"
+}
+```
+Result:
+
+```json
+{
+  "diff": {
+    "chunks": [
+      {
+        "diffString": "- \n+ package com.example.authentication.model;\n+ \n+ import java.math.BigDecimal;\n+ import java.time.LocalDateTime;\n+ \n+ import jakarta.persistence.Column;\n+ import jakarta.persistence.Entity;\n+ import jakarta.persistence.FetchType;\n+ import jakarta.persistence.GeneratedValue;\n+ import jakarta.persistence.GenerationType;\n+ import jakarta.persistence.Id;\n+ import jakarta.persistence.JoinColumn;\n+ import jakarta.persistence.ManyToOne;\n+ import jakarta.persistence.Table;\n+ \n+ import lombok.Data;\n+ \n+ @Entity\n+ @Table(name = \"loan_transactions\")\n+ @Data\n+ public class LoanTransaction {\n+     @Id\n+     @GeneratedValue(strategy = GenerationType.IDENTITY)\n+     private Long id;\n+ \n+     @ManyToOne(fetch = FetchType.LAZY)\n+     @JoinColumn(name = \"loan_application_id\", nullable = false)\n+     private LoanApplication loanApplication;\n+ \n+     @Column(nullable = false)\n+     private String loanAccountNumber;\n+ \n+     @Column(nullable = false)\n+     private BigDecimal disbursedAmount;\n+ \n+     @Column(nullable = false)\n+     private BigDecimal netDisbursedAmount;\n+ \n+     private BigDecimal refundedAmount;\n+ \n+     private LocalDateTime disbursementDate;\n+ \n+     private LocalDateTime refundedAt;\n+ \n+     @Column(length = 1024)\n+     private String notes;\n+ }\n+ \n+ ",
+        "oldStart": 1,
+        "newStart": 1,
+        "oldLines": 1,
+        "newLines": 49,
+        "linesRemoved": 1,
+        "linesAdded": 49
+      }
+    ],
+    "editor": "EDITOR_AI"
+  },
+  "shouldAutoFixLints": true,
+  "resultForModel": "Success. Updated the following files:\nM src/main/java/com/example/authentication/model/LoanTransaction.java",
+  "contentsAfterEdit": "package com.example.authentication.model;\r\n\r\nimport java.math.BigDecimal;\r\nimport java.time.LocalDateTime;\r\n\r\nimport jakarta.persistence.Column;\r\nimport jakarta.persistence.Entity;\r\nimport jakarta.persistence.FetchType;\r\nimport jakarta.persistence.GeneratedValue;\r\nimport jakarta.persistence.GenerationType;\r\nimport jakarta.persistence.Id;\r\nimport jakarta.persistence.JoinColumn;\r\nimport jakarta.persistence.ManyToOne;\r\nimport jakarta.persistence.Table;\r\n\r\nimport lombok.Data;\r\n\r\n@Entity\r\n@Table(name = \"loan_transactions\")\r\n@Data\r\npublic class LoanTransaction {\r\n    @Id\r\n    @GeneratedValue(strategy = GenerationType.IDENTITY)\r\n    private Long id;\r\n\r\n    @ManyToOne(fetch = FetchType.LAZY)\r\n    @JoinColumn(name = \"loan_application_id\", nullable = false)\r\n    private LoanApplication loanApplication;\r\n\r\n    @Column(nullable = false)\r\n    private String loanAccountNumber;\r\n\r\n    @Column(nullable = false)\r\n    private BigDecimal disbursedAmount;\r\n\r\n    @Column(nullable = false)\r\n    private BigDecimal netDisbursedAmount;\r\n\r\n    private BigDecimal refundedAmount;\r\n\r\n    private LocalDateTime disbursementDate;\r\n\r\n    private LocalDateTime refundedAt;\r\n\r\n    @Column(length = 1024)\r\n    private String notes;\r\n}\r\n\r\n\r\n"
+}
+```
+User decision: **accepted**
+
+Status: **completed**
+
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="unknown" data-tool-name="apply_patch">
+<details>
+<summary>Tool use: **apply_patch**</summary>
+
+
+Parameters:
+
+```json
+{
+  "relativeWorkspacePath": "src/main/java/com/example/authentication/repository/LoanTransactionRepository.java"
+}
+```
+Additional data:
+
+```json
+{
+  "codeblockId": "e1880bd7-6e08-49f7-afca-cac1367da624"
+}
+```
+Result:
+
+```json
+{
+  "diff": {
+    "chunks": [
+      {
+        "diffString": "- \n+ package com.example.authentication.repository;\n+ \n+ import org.springframework.data.jpa.repository.JpaRepository;\n+ import java.util.List;\n+ \n+ import com.example.authentication.model.LoanTransaction;\n+ \n+ public interface LoanTransactionRepository extends JpaRepository&lt;LoanTransaction, Long&gt; {\n+     List&lt;LoanTransaction&gt; findByLoanApplicationId(Long loanApplicationId);\n+ }\n+ \n+ ",
+        "oldStart": 1,
+        "newStart": 1,
+        "oldLines": 1,
+        "newLines": 12,
+        "linesRemoved": 1,
+        "linesAdded": 12
+      }
+    ],
+    "editor": "EDITOR_AI"
+  },
+  "shouldAutoFixLints": true,
+  "resultForModel": "Success. Updated the following files:\nM src/main/java/com/example/authentication/repository/LoanTransactionRepository.java",
+  "contentsAfterEdit": "package com.example.authentication.repository;\r\n\r\nimport org.springframework.data.jpa.repository.JpaRepository;\r\nimport java.util.List;\r\n\r\nimport com.example.authentication.model.LoanTransaction;\r\n\r\npublic interface LoanTransactionRepository extends JpaRepository&lt;LoanTransaction, Long&gt; {\r\n    List&lt;LoanTransaction&gt; findByLoanApplicationId(Long loanApplicationId);\r\n}\r\n\r\n\r\n"
+}
+```
+User decision: **accepted**
+
+Status: **completed**
+
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="unknown" data-tool-name="apply_patch">
+<details>
+<summary>Tool use: **apply_patch**</summary>
+
+
+Parameters:
+
+```json
+{
+  "relativeWorkspacePath": "src/main/java/com/example/authentication/service/FinalApprovalService.java"
+}
+```
+Additional data:
+
+```json
+{
+  "codeblockId": "0940b867-d865-485a-812b-fb86c6d1c438"
+}
+```
+Result:
+
+```json
+{
+  "diff": {
+    "chunks": [
+      {
+        "diffString": "      @Autowired \r\n      private TransactionLedgerRepository ledgerRepo;\r\n+     \r\n+     @Autowired\r\n+     private LoanTransactionRepository loanTransactionRepo;\r\n      \r\n      @Autowired\r",
+        "oldStart": 34,
+        "newStart": 34,
+        "oldLines": 4,
+        "newLines": 7,
+        "linesAdded": 3
+      },
+      {
+        "diffString": "          transferBetweenMasterAndIndividual(\"ML001\", loanAccountNumber, totalAmount, \r\n                                           \"Loan Principal Disbursement\", loanApp);\r\n+         \r\n+         // Record the disbursement as a dedicated loan transaction (tracks total disbursed and net)\r\n+         try {\r\n+             com.example.authentication.model.LoanTransaction loanTxn = new com.example.authentication.model.LoanTransaction();\r\n+             loanTxn.setLoanApplication(loanApp);\r\n+             loanTxn.setLoanAccountNumber(loanAccountNumber);\r\n+             loanTxn.setDisbursedAmount(totalAmount);\r\n+             loanTxn.setNetDisbursedAmount(netAmount);\r\n+             loanTxn.setDisbursementDate(LocalDateTime.now());\r\n+             loanTxn.setNotes(\"Initial loan disbursement recorded. Net after fees: \" + netAmount);\r\n+             loanTransactionRepo.save(loanTxn);\r\n+         } catch (Exception e) {\r\n+             log.warn(\"Failed to persist loan transaction record for loan {}: {}\", loanApp.getId(), e.getMessage());\r\n+         }\r\n  \r\n          // 2. Debit Individual Loan Account, Credit Individual Management Account\r",
+        "oldStart": 122,
+        "newStart": 125,
+        "oldLines": 4,
+        "newLines": 18,
+        "linesAdded": 14
+      }
+    ],
+    "editor": "EDITOR_AI"
+  },
+  "shouldAutoFixLints": true,
+  "resultForModel": "Success. Updated the following files:\nM src/main/java/com/example/authentication/service/FinalApprovalService.java",
+  "contentsAfterEdit": "package com.example.authentication.service;\r\n\r\nimport java.math.BigDecimal;\r\nimport java.time.LocalDateTime;\r\n\r\nimport org.springframework.beans.factory.annotation.Autowired;\r\nimport org.springframework.stereotype.Service;\r\n\r\nimport com.example.authentication.model.LoanAccount;\r\nimport com.example.authentication.model.LoanAccount.LoanStatus;\r\nimport com.example.authentication.model.LoanApplication;\r\nimport com.example.authentication.model.MasterAccount;\r\nimport com.example.authentication.model.TransactionLedger;\r\nimport com.example.authentication.model.User;\r\nimport com.example.authentication.repository.LoanAccountRepository;\r\nimport com.example.authentication.repository.LoanApplicationRepository;\r\nimport com.example.authentication.repository.MasterAccountRepository;\r\nimport com.example.authentication.repository.TransactionLedgerRepository;\r\n\r\nimport jakarta.transaction.Transactional;\r\nimport lombok.extern.slf4j.Slf4j;\r\n\r\n@Slf4j\r\n@Service\r\n@Transactional\r\npublic class FinalApprovalService {\r\n    \r\n    @Autowired \r\n    private LoanApplicationRepository loanAppRepo;\r\n    \r\n    @Autowired \r\n    private LoanAccountRepository loanAccountRepo;\r\n    \r\n    @Autowired \r\n    private TransactionLedgerRepository ledgerRepo;\r\n    \r\n    @Autowired\r\n    private LoanTransactionRepository loanTransactionRepo;\r\n    \r\n    @Autowired\r\n    private LedgerService ledgerService;\r\n    \r\n    @Autowired\r\n    private MasterAccountRepository masterAccountRepo;\r\n    \r\n    \r\n    @Autowired\r\n    private NotificationService notificationService;\r\n\r\n    public void processFinalApproval(Long loanApplicationId, String approverNames) {\r\n        LoanApplication loanApp = loanAppRepo.findById(loanApplicationId)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Loan application not found\"));\r\n\r\n        if (loanApp.getApprovalStatus() != LoanApplication.LoanApprovalStatus.PENDING_STAGE_3) {\r\n            throw new RuntimeException(\"Loan must be in PENDING_STAGE_3 for final approval\");\r\n        }\r\n\r\n        // MODULE 8: Create all required accounts\r\n        createRequiredAccounts(loanApp, approverNames);\r\n        \r\n        // MODULE 9: Execute fund movements with proper accounting\r\n        executeFundMovements(loanApp);\r\n\r\n        // Update loan application status\r\n        loanApp.setApprovalStatus(LoanApplication.LoanApprovalStatus.APPROVED);\r\n        loanAppRepo.save(loanApp);\r\n\r\n        // Send approval notification\r\n        notificationService.sendLoanApprovedNotification(loanApp);\r\n    }\r\n\r\n    private void createRequiredAccounts(LoanApplication loanApp, String approverNames) {\r\n        String baseAccountNumber = \"LN\" + loanApp.getId() + \"_\";\r\n        \r\n        // Create individual loan accounts with CORRECT statuses\r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"LOAN\", LoanAccount.AccountType.LOAN_ACCOUNT, \r\n                               loanApp.getAmount(), approverNames, LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        // Supporting accounts should use APPROVED status initially\r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"PENALTY\", LoanAccount.AccountType.PENALTY_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"MANAGEMENT\", LoanAccount.AccountType.MANAGEMENT_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"INSURANCE\", LoanAccount.AccountType.INSURANCE_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"INTEREST\", LoanAccount.AccountType.INTEREST_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n    \r\n        if (loanApp.getLoanType() == LoanApplication.LoanType.BUSINESS) {\r\n            createAndSaveLoanAccount(loanApp, baseAccountNumber + \"SEARCH\", LoanAccount.AccountType.SEARCH_ACCOUNT, \r\n                                   BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        }\r\n    }\r\n    private void createAndSaveLoanAccount(LoanApplication loanApp, String accountNumber, \r\n                                        LoanAccount.AccountType accountType, BigDecimal amount, \r\n                                        String approverNames, LoanAccount.LoanStatus status) {\r\n        LoanAccount account = new LoanAccount();\r\n        account.setLoanAccountNumber(accountNumber);\r\n        account.setLoanApplication(loanApp);\r\n        account.setAccountType(accountType);\r\n        account.setTotalLoanAmount(amount);\r\n        account.setPrincipalAmount(amount);\r\n        account.setInterestRate(BigDecimal.ZERO);\r\n        // Initialize current balance to zero; actual disbursement updates it\r\n        account.setCurrentBalance(BigDecimal.ZERO);\r\n        account.setStatus(status);\r\n        account.setApprovalNames(approverNames);\r\n        loanAccountRepo.save(account);\r\n    }\r\n\r\n    private void executeFundMovements(LoanApplication loanApp) {\r\n        BigDecimal totalAmount = loanApp.getAmount();\r\n        \r\n        // Calculate fees (1% each)\r\n        BigDecimal managementFee = totalAmount.multiply(new BigDecimal(\"0.01\"));\r\n        BigDecimal insuranceFee = totalAmount.multiply(new BigDecimal(\"0.01\"));\r\n        BigDecimal netAmount = totalAmount.subtract(managementFee).subtract(insuranceFee);\r\n\r\n        String loanAccountNumber = \"LN\" + loanApp.getId() + \"_LOAN\";\r\n\r\n        // 1. Debit Master Loan Account, Credit Individual Loan Account\r\n        transferBetweenMasterAndIndividual(\"ML001\", loanAccountNumber, totalAmount, \r\n                                         \"Loan Principal Disbursement\", loanApp);\r\n        \r\n        // Record the disbursement as a dedicated loan transaction (tracks total disbursed and net)\r\n        try {\r\n            com.example.authentication.model.LoanTransaction loanTxn = new com.example.authentication.model.LoanTransaction();\r\n            loanTxn.setLoanApplication(loanApp);\r\n            loanTxn.setLoanAccountNumber(loanAccountNumber);\r\n            loanTxn.setDisbursedAmount(totalAmount);\r\n            loanTxn.setNetDisbursedAmount(netAmount);\r\n            loanTxn.setDisbursementDate(LocalDateTime.now());\r\n            loanTxn.setNotes(\"Initial loan disbursement recorded. Net after fees: \" + netAmount);\r\n            loanTransactionRepo.save(loanTxn);\r\n        } catch (Exception e) {\r\n            log.warn(\"Failed to persist loan transaction record for loan {}: {}\", loanApp.getId(), e.getMessage());\r\n        }\r\n\r\n        // 2. Debit Individual Loan Account, Credit Individual Management Account\r\n        transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_MANAGEMENT\", managementFee,\r\n                                        \"Management Fee (1%)\", loanApp);\r\n        \r\n        // 3. Transfer from Individual Management Account to Master Management Account\r\n        transferBetweenIndividualAndMaster(\"LN\" + loanApp.getId() + \"_MANAGEMENT\", \"MM001\", managementFee,\r\n                                         \"Management Fee Transfer\", loanApp);\r\n\r\n        // 4. Debit Individual Loan Account, Credit Individual Insurance Account\r\n        transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_INSURANCE\", insuranceFee,\r\n                                        \"Insurance Fee (1%)\", loanApp);\r\n        \r\n        // 5. Transfer from Individual Insurance Account to Master Insurance Account\r\n        transferBetweenIndividualAndMaster(\"LN\" + loanApp.getId() + \"_INSURANCE\", \"MI001\", insuranceFee,\r\n                                         \"Insurance Fee Transfer\", loanApp);\r\n\r\n        // 6. For BUSINESS LOANS: Search Fee\r\n        if (loanApp.getLoanType() == LoanApplication.LoanType.BUSINESS) {\r\n            BigDecimal searchFee = new BigDecimal(\"10000.00\");\r\n            transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_SEARCH\", searchFee,\r\n                                            \"Search Fee\", loanApp);\r\n            netAmount = netAmount.subtract(searchFee);\r\n        }\r\n\r\n        // 7. Final disbursement remains in the individual loan account (no commercial account involvement).\r\n        // The earlier steps already credited the individual loan account and deducted fees,\r\n        // so the loan account now reflects the net disbursed amount. We intentionally do not\r\n        // transfer to any commercial/customer account here.\r\n\r\n        // Update loan account status to DISBURSED\r\n        updateLoanAccountStatusToDisbursed(loanAccountNumber);\r\n    }\r\n\r\n    private void transferBetweenMasterAndIndividual(String masterAccountNumber, String individualAccountNumber, \r\n                                                  BigDecimal amount, String description, LoanApplication loanApp) {\r\n        // Debit Master Account\r\n        MasterAccount masterAccount = masterAccountRepo.findByAccountNumber(masterAccountNumber)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Master account not found: \" + masterAccountNumber));\r\n        masterAccount.setBalance(masterAccount.getBalance().subtract(amount));\r\n        masterAccountRepo.save(masterAccount);\r\n\r\n        // Credit Individual Account\r\n        LoanAccount individualAccount = loanAccountRepo.findByLoanAccountNumber(individualAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Individual account not found: \" + individualAccountNumber));\r\n        individualAccount.setCurrentBalance(individualAccount.getCurrentBalance().add(amount));\r\n        loanAccountRepo.save(individualAccount);\r\n\r\n        createAndSaveLedgerEntry(description, masterAccountNumber, individualAccountNumber, amount, loanApp);\r\n    }\r\n\r\n    private void transferBetweenIndividualAndMaster(String individualAccountNumber, String masterAccountNumber, \r\n                                                  BigDecimal amount, String description, LoanApplication loanApp) {\r\n        // Debit Individual Account\r\n        LoanAccount individualAccount = loanAccountRepo.findByLoanAccountNumber(individualAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Individual account not found: \" + individualAccountNumber));\r\n        individualAccount.setCurrentBalance(individualAccount.getCurrentBalance().subtract(amount));\r\n        loanAccountRepo.save(individualAccount);\r\n\r\n        // Credit Master Account\r\n        MasterAccount masterAccount = masterAccountRepo.findByAccountNumber(masterAccountNumber)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Master account not found: \" + masterAccountNumber));\r\n        masterAccount.setBalance(masterAccount.getBalance().add(amount));\r\n        masterAccountRepo.save(masterAccount);\r\n\r\n        createAndSaveLedgerEntry(description, individualAccountNumber, masterAccountNumber, amount, loanApp);\r\n    }\r\n\r\n    private void transferBetweenIndividualAccounts(String fromAccount, String toAccount, BigDecimal amount,\r\n                                                 String description, LoanApplication loanApp) {\r\n        // Debit From Account (if it's a loan account)\r\n        if (fromAccount.startsWith(\"LN\")) {\r\n            LoanAccount fromLoanAccount = loanAccountRepo.findByLoanAccountNumber(fromAccount)\r\n                .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Account not found: \" + fromAccount));\r\n            fromLoanAccount.setCurrentBalance(fromLoanAccount.getCurrentBalance().subtract(amount));\r\n            loanAccountRepo.save(fromLoanAccount);\r\n        }\r\n\r\n        // Credit To Account (if it's a loan account)\r\n        if (toAccount.startsWith(\"LN\")) {\r\n            LoanAccount toLoanAccount = loanAccountRepo.findByLoanAccountNumber(toAccount)\r\n                .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Account not found: \" + toAccount));\r\n            toLoanAccount.setCurrentBalance(toLoanAccount.getCurrentBalance().add(amount));\r\n            loanAccountRepo.save(toLoanAccount);\r\n        }\r\n\r\n        createAndSaveLedgerEntry(description, fromAccount, toAccount, amount, loanApp);\r\n    }\r\n\r\n    private void updateLoanAccountStatusToDisbursed(String loanAccountNumber) {\r\n        LoanAccount loanAccount = loanAccountRepo.findByLoanAccountNumber(loanAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Loan account not found: \" + loanAccountNumber));\r\n        loanAccount.setStatus(LoanAccount.LoanStatus.DISBURSED);\r\n        loanAccountRepo.save(loanAccount);\r\n        log.info(\"Loan account {} status updated to DISBURSED\", loanAccountNumber);\r\n    }\r\n\r\n    private void createAndSaveLedgerEntry(String particulars, String fromAccount, String toAccount, \r\n                                        BigDecimal amount, LoanApplication loanApp) {\r\n        // Delegate ledger row creation to LedgerService which ensures balanced entries.\r\n        ledgerService.recordTransfer(particulars, fromAccount, toAccount, amount, loanApp);\r\n    }\r\n}"
+}
+```
+User decision: **accepted**
+
+Status: **completed**
+
+
+</details>
+</tool-use>
+
+---
+
+<think><details><summary>Thought Process</summary>
+**Checking imports in code**
+
+I see that I need to import the LoanTransactionRepository into the FinalApprovalService. We've added an autowired field, but it seems the file didn't import it like it should have. I'm thinking the apply_patch might have failed to add the import line. So, I'll go ahead and open the FinalApprovalService file to make sure that all the imports have been updated correctly. It’s essential to keep everything running smoothly!</details></think>
+
+---
+
+<tool-use data-tool-type="read" data-tool-name="read_file">
+<details><summary>Tool use: **read_file** • Read file: src/main/java/com/example/authentication/service/FinalApprovalService.java</summary>
+
+</details>
+</tool-use>
+
+---
+
+<think><details><summary>Thought Process</summary>
+**Fixing imports in code**
+
+I noticed there's a missing import for the LoanTransactionRepository class. We added a field but forgot to include the import statement. I need to add the line at the top: `import com.example.authentication.repository.LoanTransactionRepository;`. I should also check if the LoanTransaction model is imported since we used its fully qualified name when creating an instance, which seems fine. Now it's clear I just need to apply the patch for the missing import.</details></think>
+
+---
+
+<tool-use data-tool-type="unknown" data-tool-name="apply_patch">
+<details>
+<summary>Tool use: **apply_patch**</summary>
+
+
+Parameters:
+
+```json
+{
+  "relativeWorkspacePath": "src/main/java/com/example/authentication/service/FinalApprovalService.java"
+}
+```
+Additional data:
+
+```json
+{
+  "codeblockId": "5aef8ab5-7431-408e-bef4-3fc04b535e5f"
+}
+```
+Result:
+
+```json
+{
+  "diff": {
+    "chunks": [
+      {
+        "diffString": "  import com.example.authentication.repository.MasterAccountRepository;\r\n  import com.example.authentication.repository.TransactionLedgerRepository;\r\n+ import com.example.authentication.repository.LoanTransactionRepository;\r\n  \r\n  import jakarta.transaction.Transactional;\r",
+        "oldStart": 17,
+        "newStart": 17,
+        "oldLines": 4,
+        "newLines": 5,
+        "linesAdded": 1
+      }
+    ],
+    "editor": "EDITOR_AI"
+  },
+  "shouldAutoFixLints": true,
+  "resultForModel": "Success. Updated the following files:\nM src/main/java/com/example/authentication/service/FinalApprovalService.java",
+  "contentsAfterEdit": "package com.example.authentication.service;\r\n\r\nimport java.math.BigDecimal;\r\nimport java.time.LocalDateTime;\r\n\r\nimport org.springframework.beans.factory.annotation.Autowired;\r\nimport org.springframework.stereotype.Service;\r\n\r\nimport com.example.authentication.model.LoanAccount;\r\nimport com.example.authentication.model.LoanAccount.LoanStatus;\r\nimport com.example.authentication.model.LoanApplication;\r\nimport com.example.authentication.model.MasterAccount;\r\nimport com.example.authentication.model.TransactionLedger;\r\nimport com.example.authentication.model.User;\r\nimport com.example.authentication.repository.LoanAccountRepository;\r\nimport com.example.authentication.repository.LoanApplicationRepository;\r\nimport com.example.authentication.repository.MasterAccountRepository;\r\nimport com.example.authentication.repository.TransactionLedgerRepository;\r\nimport com.example.authentication.repository.LoanTransactionRepository;\r\n\r\nimport jakarta.transaction.Transactional;\r\nimport lombok.extern.slf4j.Slf4j;\r\n\r\n@Slf4j\r\n@Service\r\n@Transactional\r\npublic class FinalApprovalService {\r\n    \r\n    @Autowired \r\n    private LoanApplicationRepository loanAppRepo;\r\n    \r\n    @Autowired \r\n    private LoanAccountRepository loanAccountRepo;\r\n    \r\n    @Autowired \r\n    private TransactionLedgerRepository ledgerRepo;\r\n    \r\n    @Autowired\r\n    private LoanTransactionRepository loanTransactionRepo;\r\n    \r\n    @Autowired\r\n    private LedgerService ledgerService;\r\n    \r\n    @Autowired\r\n    private MasterAccountRepository masterAccountRepo;\r\n    \r\n    \r\n    @Autowired\r\n    private NotificationService notificationService;\r\n\r\n    public void processFinalApproval(Long loanApplicationId, String approverNames) {\r\n        LoanApplication loanApp = loanAppRepo.findById(loanApplicationId)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Loan application not found\"));\r\n\r\n        if (loanApp.getApprovalStatus() != LoanApplication.LoanApprovalStatus.PENDING_STAGE_3) {\r\n            throw new RuntimeException(\"Loan must be in PENDING_STAGE_3 for final approval\");\r\n        }\r\n\r\n        // MODULE 8: Create all required accounts\r\n        createRequiredAccounts(loanApp, approverNames);\r\n        \r\n        // MODULE 9: Execute fund movements with proper accounting\r\n        executeFundMovements(loanApp);\r\n\r\n        // Update loan application status\r\n        loanApp.setApprovalStatus(LoanApplication.LoanApprovalStatus.APPROVED);\r\n        loanAppRepo.save(loanApp);\r\n\r\n        // Send approval notification\r\n        notificationService.sendLoanApprovedNotification(loanApp);\r\n    }\r\n\r\n    private void createRequiredAccounts(LoanApplication loanApp, String approverNames) {\r\n        String baseAccountNumber = \"LN\" + loanApp.getId() + \"_\";\r\n        \r\n        // Create individual loan accounts with CORRECT statuses\r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"LOAN\", LoanAccount.AccountType.LOAN_ACCOUNT, \r\n                               loanApp.getAmount(), approverNames, LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        // Supporting accounts should use APPROVED status initially\r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"PENALTY\", LoanAccount.AccountType.PENALTY_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"MANAGEMENT\", LoanAccount.AccountType.MANAGEMENT_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"INSURANCE\", LoanAccount.AccountType.INSURANCE_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"INTEREST\", LoanAccount.AccountType.INTEREST_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n    \r\n        if (loanApp.getLoanType() == LoanApplication.LoanType.BUSINESS) {\r\n            createAndSaveLoanAccount(loanApp, baseAccountNumber + \"SEARCH\", LoanAccount.AccountType.SEARCH_ACCOUNT, \r\n                                   BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        }\r\n    }\r\n    private void createAndSaveLoanAccount(LoanApplication loanApp, String accountNumber, \r\n                                        LoanAccount.AccountType accountType, BigDecimal amount, \r\n                                        String approverNames, LoanAccount.LoanStatus status) {\r\n        LoanAccount account = new LoanAccount();\r\n        account.setLoanAccountNumber(accountNumber);\r\n        account.setLoanApplication(loanApp);\r\n        account.setAccountType(accountType);\r\n        account.setTotalLoanAmount(amount);\r\n        account.setPrincipalAmount(amount);\r\n        account.setInterestRate(BigDecimal.ZERO);\r\n        // Initialize current balance to zero; actual disbursement updates it\r\n        account.setCurrentBalance(BigDecimal.ZERO);\r\n        account.setStatus(status);\r\n        account.setApprovalNames(approverNames);\r\n        loanAccountRepo.save(account);\r\n    }\r\n\r\n    private void executeFundMovements(LoanApplication loanApp) {\r\n        BigDecimal totalAmount = loanApp.getAmount();\r\n        \r\n        // Calculate fees (1% each)\r\n        BigDecimal managementFee = totalAmount.multiply(new BigDecimal(\"0.01\"));\r\n        BigDecimal insuranceFee = totalAmount.multiply(new BigDecimal(\"0.01\"));\r\n        BigDecimal netAmount = totalAmount.subtract(managementFee).subtract(insuranceFee);\r\n\r\n        String loanAccountNumber = \"LN\" + loanApp.getId() + \"_LOAN\";\r\n\r\n        // 1. Debit Master Loan Account, Credit Individual Loan Account\r\n        transferBetweenMasterAndIndividual(\"ML001\", loanAccountNumber, totalAmount, \r\n                                         \"Loan Principal Disbursement\", loanApp);\r\n        \r\n        // Record the disbursement as a dedicated loan transaction (tracks total disbursed and net)\r\n        try {\r\n            com.example.authentication.model.LoanTransaction loanTxn = new com.example.authentication.model.LoanTransaction();\r\n            loanTxn.setLoanApplication(loanApp);\r\n            loanTxn.setLoanAccountNumber(loanAccountNumber);\r\n            loanTxn.setDisbursedAmount(totalAmount);\r\n            loanTxn.setNetDisbursedAmount(netAmount);\r\n            loanTxn.setDisbursementDate(LocalDateTime.now());\r\n            loanTxn.setNotes(\"Initial loan disbursement recorded. Net after fees: \" + netAmount);\r\n            loanTransactionRepo.save(loanTxn);\r\n        } catch (Exception e) {\r\n            log.warn(\"Failed to persist loan transaction record for loan {}: {}\", loanApp.getId(), e.getMessage());\r\n        }\r\n\r\n        // 2. Debit Individual Loan Account, Credit Individual Management Account\r\n        transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_MANAGEMENT\", managementFee,\r\n                                        \"Management Fee (1%)\", loanApp);\r\n        \r\n        // 3. Transfer from Individual Management Account to Master Management Account\r\n        transferBetweenIndividualAndMaster(\"LN\" + loanApp.getId() + \"_MANAGEMENT\", \"MM001\", managementFee,\r\n                                         \"Management Fee Transfer\", loanApp);\r\n\r\n        // 4. Debit Individual Loan Account, Credit Individual Insurance Account\r\n        transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_INSURANCE\", insuranceFee,\r\n                                        \"Insurance Fee (1%)\", loanApp);\r\n        \r\n        // 5. Transfer from Individual Insurance Account to Master Insurance Account\r\n        transferBetweenIndividualAndMaster(\"LN\" + loanApp.getId() + \"_INSURANCE\", \"MI001\", insuranceFee,\r\n                                         \"Insurance Fee Transfer\", loanApp);\r\n\r\n        // 6. For BUSINESS LOANS: Search Fee\r\n        if (loanApp.getLoanType() == LoanApplication.LoanType.BUSINESS) {\r\n            BigDecimal searchFee = new BigDecimal(\"10000.00\");\r\n            transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_SEARCH\", searchFee,\r\n                                            \"Search Fee\", loanApp);\r\n            netAmount = netAmount.subtract(searchFee);\r\n        }\r\n\r\n        // 7. Final disbursement remains in the individual loan account (no commercial account involvement).\r\n        // The earlier steps already credited the individual loan account and deducted fees,\r\n        // so the loan account now reflects the net disbursed amount. We intentionally do not\r\n        // transfer to any commercial/customer account here.\r\n\r\n        // Update loan account status to DISBURSED\r\n        updateLoanAccountStatusToDisbursed(loanAccountNumber);\r\n    }\r\n\r\n    private void transferBetweenMasterAndIndividual(String masterAccountNumber, String individualAccountNumber, \r\n                                                  BigDecimal amount, String description, LoanApplication loanApp) {\r\n        // Debit Master Account\r\n        MasterAccount masterAccount = masterAccountRepo.findByAccountNumber(masterAccountNumber)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Master account not found: \" + masterAccountNumber));\r\n        masterAccount.setBalance(masterAccount.getBalance().subtract(amount));\r\n        masterAccountRepo.save(masterAccount);\r\n\r\n        // Credit Individual Account\r\n        LoanAccount individualAccount = loanAccountRepo.findByLoanAccountNumber(individualAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Individual account not found: \" + individualAccountNumber));\r\n        individualAccount.setCurrentBalance(individualAccount.getCurrentBalance().add(amount));\r\n        loanAccountRepo.save(individualAccount);\r\n\r\n        createAndSaveLedgerEntry(description, masterAccountNumber, individualAccountNumber, amount, loanApp);\r\n    }\r\n\r\n    private void transferBetweenIndividualAndMaster(String individualAccountNumber, String masterAccountNumber, \r\n                                                  BigDecimal amount, String description, LoanApplication loanApp) {\r\n        // Debit Individual Account\r\n        LoanAccount individualAccount = loanAccountRepo.findByLoanAccountNumber(individualAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Individual account not found: \" + individualAccountNumber));\r\n        individualAccount.setCurrentBalance(individualAccount.getCurrentBalance().subtract(amount));\r\n        loanAccountRepo.save(individualAccount);\r\n\r\n        // Credit Master Account\r\n        MasterAccount masterAccount = masterAccountRepo.findByAccountNumber(masterAccountNumber)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Master account not found: \" + masterAccountNumber));\r\n        masterAccount.setBalance(masterAccount.getBalance().add(amount));\r\n        masterAccountRepo.save(masterAccount);\r\n\r\n        createAndSaveLedgerEntry(description, individualAccountNumber, masterAccountNumber, amount, loanApp);\r\n    }\r\n\r\n    private void transferBetweenIndividualAccounts(String fromAccount, String toAccount, BigDecimal amount,\r\n                                                 String description, LoanApplication loanApp) {\r\n        // Debit From Account (if it's a loan account)\r\n        if (fromAccount.startsWith(\"LN\")) {\r\n            LoanAccount fromLoanAccount = loanAccountRepo.findByLoanAccountNumber(fromAccount)\r\n                .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Account not found: \" + fromAccount));\r\n            fromLoanAccount.setCurrentBalance(fromLoanAccount.getCurrentBalance().subtract(amount));\r\n            loanAccountRepo.save(fromLoanAccount);\r\n        }\r\n\r\n        // Credit To Account (if it's a loan account)\r\n        if (toAccount.startsWith(\"LN\")) {\r\n            LoanAccount toLoanAccount = loanAccountRepo.findByLoanAccountNumber(toAccount)\r\n                .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Account not found: \" + toAccount));\r\n            toLoanAccount.setCurrentBalance(toLoanAccount.getCurrentBalance().add(amount));\r\n            loanAccountRepo.save(toLoanAccount);\r\n        }\r\n\r\n        createAndSaveLedgerEntry(description, fromAccount, toAccount, amount, loanApp);\r\n    }\r\n\r\n    private void updateLoanAccountStatusToDisbursed(String loanAccountNumber) {\r\n        LoanAccount loanAccount = loanAccountRepo.findByLoanAccountNumber(loanAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Loan account not found: \" + loanAccountNumber));\r\n        loanAccount.setStatus(LoanAccount.LoanStatus.DISBURSED);\r\n        loanAccountRepo.save(loanAccount);\r\n        log.info(\"Loan account {} status updated to DISBURSED\", loanAccountNumber);\r\n    }\r\n\r\n    private void createAndSaveLedgerEntry(String particulars, String fromAccount, String toAccount, \r\n                                        BigDecimal amount, LoanApplication loanApp) {\r\n        // Delegate ledger row creation to LedgerService which ensures balanced entries.\r\n        ledgerService.recordTransfer(particulars, fromAccount, toAccount, amount, loanApp);\r\n    }\r\n}"
+}
+```
+User decision: **accepted**
+
+Status: **completed**
+
+
+</details>
+</tool-use>
+
+---
+
+<think><details><summary>Thought Process</summary>
+**Updating TODOs and checking lints**
+
+I need to update my TODOs by marking the fix-status as completed and setting the add-loan-txn to in_progress. I'll use `todo_write` with the merge option. After that, I should run `read_lints` for the modified files, which include the LoanBalanceService, FinalApprovalService, and any new files. The linter tool works by calling `functions.read_lints`, but I need to pass the path argument for the specific files. Okay, let’s get started with that!
+**Making tool calls and updates**
+
+I need to make tool calls now, but first, it's essential to include a status update before calling `read_lints`. I realize we've already executed several tool calls in this turn, and the system has a rule: if there's a tool call, the message needs a micro-update at the top. Since we included one earlier, I'm good for the next calls. So, it's time to proceed and call `todo_write` and `read_lints` using the appropriate functions. Let’s get on with it!</details></think>
+
+---
+
+<tool-use data-tool-type="task" data-tool-name="todo_write">
+<details><summary>Tool use: **todo_write** • Todo List</summary>
+
+- [ ] Update TransactionLedger model to include explicit debit/credit accountType and reference fields
+- [x] Prevent duplicate daily penalty ledger entries (idempotency check)
+- [x] Implement partial deduction logic for overdue loans (deduct available funds, allocate to interest then principal)
+- [ ] Add optional DB-level uniqueness guard for daily penalty writes
+- [x] Reconcile duplicate penalty ledger rows
+- [x] Add debit/credit filter and compute debit/credit totals for transaction endpoints
+- [x] Fix loan status update logic to use outstanding total repayment
+- [-] Add LoanTransaction entity and repository and persist disbursements in FinalApprovalService
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="generic" data-tool-name="read_lints">
+<details>
+          <summary>Tool use: **read_lints** • Read lints for 4 files</summary>
+      
+Lint paths:
+
+- `src/main/java/com/example/authentication/service/LoanBalanceService.java`
+- `src/main/java/com/example/authentication/service/FinalApprovalService.java`
+- `src/main/java/com/example/authentication/model/LoanTransaction.java`
+- `src/main/java/com/example/authentication/repository/LoanTransactionRepository.java`
+
+Lint results
+
+Lint errors for `src/main/java/com/example/authentication/service/FinalApprovalService.java`
+
+
+| Message | Range | Severity |
+|-------|-------|----------|
+| The import com.example.authentication.model.LoanAccount.LoanStatus is never used | 10:8-10:63 | DIAGNOSTIC_SEVERITY_WARNING |
+| The import com.example.authentication.model.TransactionLedger is never used | 13:8-13:58 | DIAGNOSTIC_SEVERITY_WARNING |
+| The import com.example.authentication.model.User is never used | 14:8-14:45 | DIAGNOSTIC_SEVERITY_WARNING |
+| The value of the field FinalApprovalService.ledgerRepo is not used | 36:41-36:51 | DIAGNOSTIC_SEVERITY_WARNING |
+
+
+Lint errors for `src/main/java/com/example/authentication/service/LoanBalanceService.java`
+
+
+| Message | Range | Severity |
+|-------|-------|----------|
+| The method calculateMonthlyInterest(LoanApplication, BigDecimal) from the type LoanBalanceService is never used locally | 235:24-235:95 | DIAGNOSTIC_SEVERITY_WARNING |
+
+
+</details>
+</tool-use>
+
+---
+
+<think><details><summary>Thought Process</summary>
+**Cleaning up code imports**
+
+I'm noticing the linter is giving some warnings, but they're not critical. I see that I can clean up the unused imports in the FinalApprovalService by removing LoanStatus, TransactionLedger, and User. I'm debating about ledgerRepo since it's not directly used, though it might be indirectly related to ledgerService.recordTransfer. I think I should go ahead and remove it along with its import. There’s also an unused method in LoanBalanceService that I could decide to keep or remove. I'll apply the necessary patch to fix these issues.</details></think>
+
+---
+
+<tool-use data-tool-type="unknown" data-tool-name="apply_patch">
+<details>
+<summary>Tool use: **apply_patch**</summary>
+
+
+Parameters:
+
+```json
+{
+  "relativeWorkspacePath": "src/main/java/com/example/authentication/service/FinalApprovalService.java"
+}
+```
+Additional data:
+
+```json
+{
+  "codeblockId": "4b55850d-83d3-4591-932d-e15ca3813dd6"
+}
+```
+Result:
+
+```json
+{
+  "diff": {
+    "chunks": [
+      {
+        "diffString": "  \r\n  import com.example.authentication.model.LoanAccount;\r\n- import com.example.authentication.model.LoanAccount.LoanStatus;\r\n  import com.example.authentication.model.LoanApplication;\r\n  import com.example.authentication.model.MasterAccount;\r\n- import com.example.authentication.model.TransactionLedger;\r\n- import com.example.authentication.model.User;\r\n  import com.example.authentication.repository.LoanAccountRepository;\r\n  import com.example.authentication.repository.LoanApplicationRepository;\r",
+        "oldStart": 8,
+        "newStart": 8,
+        "oldLines": 9,
+        "newLines": 6,
+        "linesRemoved": 3
+      },
+      {
+        "diffString": "      private LoanAccountRepository loanAccountRepo;\r\n      \r\n-     @Autowired \r\n-     private TransactionLedgerRepository ledgerRepo;\r\n+     \r\n      \r\n      @Autowired\r",
+        "oldStart": 33,
+        "newStart": 30,
+        "oldLines": 6,
+        "newLines": 5,
+        "linesRemoved": 2,
+        "linesAdded": 1
+      }
+    ],
+    "editor": "EDITOR_AI"
+  },
+  "shouldAutoFixLints": true,
+  "resultForModel": "Success. Updated the following files:\nM src/main/java/com/example/authentication/service/FinalApprovalService.java",
+  "contentsAfterEdit": "package com.example.authentication.service;\r\n\r\nimport java.math.BigDecimal;\r\nimport java.time.LocalDateTime;\r\n\r\nimport org.springframework.beans.factory.annotation.Autowired;\r\nimport org.springframework.stereotype.Service;\r\n\r\nimport com.example.authentication.model.LoanAccount;\r\nimport com.example.authentication.model.LoanApplication;\r\nimport com.example.authentication.model.MasterAccount;\r\nimport com.example.authentication.repository.LoanAccountRepository;\r\nimport com.example.authentication.repository.LoanApplicationRepository;\r\nimport com.example.authentication.repository.MasterAccountRepository;\r\nimport com.example.authentication.repository.TransactionLedgerRepository;\r\nimport com.example.authentication.repository.LoanTransactionRepository;\r\n\r\nimport jakarta.transaction.Transactional;\r\nimport lombok.extern.slf4j.Slf4j;\r\n\r\n@Slf4j\r\n@Service\r\n@Transactional\r\npublic class FinalApprovalService {\r\n    \r\n    @Autowired \r\n    private LoanApplicationRepository loanAppRepo;\r\n    \r\n    @Autowired \r\n    private LoanAccountRepository loanAccountRepo;\r\n    \r\n    \r\n    \r\n    @Autowired\r\n    private LoanTransactionRepository loanTransactionRepo;\r\n    \r\n    @Autowired\r\n    private LedgerService ledgerService;\r\n    \r\n    @Autowired\r\n    private MasterAccountRepository masterAccountRepo;\r\n    \r\n    \r\n    @Autowired\r\n    private NotificationService notificationService;\r\n\r\n    public void processFinalApproval(Long loanApplicationId, String approverNames) {\r\n        LoanApplication loanApp = loanAppRepo.findById(loanApplicationId)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Loan application not found\"));\r\n\r\n        if (loanApp.getApprovalStatus() != LoanApplication.LoanApprovalStatus.PENDING_STAGE_3) {\r\n            throw new RuntimeException(\"Loan must be in PENDING_STAGE_3 for final approval\");\r\n        }\r\n\r\n        // MODULE 8: Create all required accounts\r\n        createRequiredAccounts(loanApp, approverNames);\r\n        \r\n        // MODULE 9: Execute fund movements with proper accounting\r\n        executeFundMovements(loanApp);\r\n\r\n        // Update loan application status\r\n        loanApp.setApprovalStatus(LoanApplication.LoanApprovalStatus.APPROVED);\r\n        loanAppRepo.save(loanApp);\r\n\r\n        // Send approval notification\r\n        notificationService.sendLoanApprovedNotification(loanApp);\r\n    }\r\n\r\n    private void createRequiredAccounts(LoanApplication loanApp, String approverNames) {\r\n        String baseAccountNumber = \"LN\" + loanApp.getId() + \"_\";\r\n        \r\n        // Create individual loan accounts with CORRECT statuses\r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"LOAN\", LoanAccount.AccountType.LOAN_ACCOUNT, \r\n                               loanApp.getAmount(), approverNames, LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        // Supporting accounts should use APPROVED status initially\r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"PENALTY\", LoanAccount.AccountType.PENALTY_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"MANAGEMENT\", LoanAccount.AccountType.MANAGEMENT_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"INSURANCE\", LoanAccount.AccountType.INSURANCE_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"INTEREST\", LoanAccount.AccountType.INTEREST_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n    \r\n        if (loanApp.getLoanType() == LoanApplication.LoanType.BUSINESS) {\r\n            createAndSaveLoanAccount(loanApp, baseAccountNumber + \"SEARCH\", LoanAccount.AccountType.SEARCH_ACCOUNT, \r\n                                   BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        }\r\n    }\r\n    private void createAndSaveLoanAccount(LoanApplication loanApp, String accountNumber, \r\n                                        LoanAccount.AccountType accountType, BigDecimal amount, \r\n                                        String approverNames, LoanAccount.LoanStatus status) {\r\n        LoanAccount account = new LoanAccount();\r\n        account.setLoanAccountNumber(accountNumber);\r\n        account.setLoanApplication(loanApp);\r\n        account.setAccountType(accountType);\r\n        account.setTotalLoanAmount(amount);\r\n        account.setPrincipalAmount(amount);\r\n        account.setInterestRate(BigDecimal.ZERO);\r\n        // Initialize current balance to zero; actual disbursement updates it\r\n        account.setCurrentBalance(BigDecimal.ZERO);\r\n        account.setStatus(status);\r\n        account.setApprovalNames(approverNames);\r\n        loanAccountRepo.save(account);\r\n    }\r\n\r\n    private void executeFundMovements(LoanApplication loanApp) {\r\n        BigDecimal totalAmount = loanApp.getAmount();\r\n        \r\n        // Calculate fees (1% each)\r\n        BigDecimal managementFee = totalAmount.multiply(new BigDecimal(\"0.01\"));\r\n        BigDecimal insuranceFee = totalAmount.multiply(new BigDecimal(\"0.01\"));\r\n        BigDecimal netAmount = totalAmount.subtract(managementFee).subtract(insuranceFee);\r\n\r\n        String loanAccountNumber = \"LN\" + loanApp.getId() + \"_LOAN\";\r\n\r\n        // 1. Debit Master Loan Account, Credit Individual Loan Account\r\n        transferBetweenMasterAndIndividual(\"ML001\", loanAccountNumber, totalAmount, \r\n                                         \"Loan Principal Disbursement\", loanApp);\r\n        \r\n        // Record the disbursement as a dedicated loan transaction (tracks total disbursed and net)\r\n        try {\r\n            com.example.authentication.model.LoanTransaction loanTxn = new com.example.authentication.model.LoanTransaction();\r\n            loanTxn.setLoanApplication(loanApp);\r\n            loanTxn.setLoanAccountNumber(loanAccountNumber);\r\n            loanTxn.setDisbursedAmount(totalAmount);\r\n            loanTxn.setNetDisbursedAmount(netAmount);\r\n            loanTxn.setDisbursementDate(LocalDateTime.now());\r\n            loanTxn.setNotes(\"Initial loan disbursement recorded. Net after fees: \" + netAmount);\r\n            loanTransactionRepo.save(loanTxn);\r\n        } catch (Exception e) {\r\n            log.warn(\"Failed to persist loan transaction record for loan {}: {}\", loanApp.getId(), e.getMessage());\r\n        }\r\n\r\n        // 2. Debit Individual Loan Account, Credit Individual Management Account\r\n        transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_MANAGEMENT\", managementFee,\r\n                                        \"Management Fee (1%)\", loanApp);\r\n        \r\n        // 3. Transfer from Individual Management Account to Master Management Account\r\n        transferBetweenIndividualAndMaster(\"LN\" + loanApp.getId() + \"_MANAGEMENT\", \"MM001\", managementFee,\r\n                                         \"Management Fee Transfer\", loanApp);\r\n\r\n        // 4. Debit Individual Loan Account, Credit Individual Insurance Account\r\n        transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_INSURANCE\", insuranceFee,\r\n                                        \"Insurance Fee (1%)\", loanApp);\r\n        \r\n        // 5. Transfer from Individual Insurance Account to Master Insurance Account\r\n        transferBetweenIndividualAndMaster(\"LN\" + loanApp.getId() + \"_INSURANCE\", \"MI001\", insuranceFee,\r\n                                         \"Insurance Fee Transfer\", loanApp);\r\n\r\n        // 6. For BUSINESS LOANS: Search Fee\r\n        if (loanApp.getLoanType() == LoanApplication.LoanType.BUSINESS) {\r\n            BigDecimal searchFee = new BigDecimal(\"10000.00\");\r\n            transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_SEARCH\", searchFee,\r\n                                            \"Search Fee\", loanApp);\r\n            netAmount = netAmount.subtract(searchFee);\r\n        }\r\n\r\n        // 7. Final disbursement remains in the individual loan account (no commercial account involvement).\r\n        // The earlier steps already credited the individual loan account and deducted fees,\r\n        // so the loan account now reflects the net disbursed amount. We intentionally do not\r\n        // transfer to any commercial/customer account here.\r\n\r\n        // Update loan account status to DISBURSED\r\n        updateLoanAccountStatusToDisbursed(loanAccountNumber);\r\n    }\r\n\r\n    private void transferBetweenMasterAndIndividual(String masterAccountNumber, String individualAccountNumber, \r\n                                                  BigDecimal amount, String description, LoanApplication loanApp) {\r\n        // Debit Master Account\r\n        MasterAccount masterAccount = masterAccountRepo.findByAccountNumber(masterAccountNumber)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Master account not found: \" + masterAccountNumber));\r\n        masterAccount.setBalance(masterAccount.getBalance().subtract(amount));\r\n        masterAccountRepo.save(masterAccount);\r\n\r\n        // Credit Individual Account\r\n        LoanAccount individualAccount = loanAccountRepo.findByLoanAccountNumber(individualAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Individual account not found: \" + individualAccountNumber));\r\n        individualAccount.setCurrentBalance(individualAccount.getCurrentBalance().add(amount));\r\n        loanAccountRepo.save(individualAccount);\r\n\r\n        createAndSaveLedgerEntry(description, masterAccountNumber, individualAccountNumber, amount, loanApp);\r\n    }\r\n\r\n    private void transferBetweenIndividualAndMaster(String individualAccountNumber, String masterAccountNumber, \r\n                                                  BigDecimal amount, String description, LoanApplication loanApp) {\r\n        // Debit Individual Account\r\n        LoanAccount individualAccount = loanAccountRepo.findByLoanAccountNumber(individualAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Individual account not found: \" + individualAccountNumber));\r\n        individualAccount.setCurrentBalance(individualAccount.getCurrentBalance().subtract(amount));\r\n        loanAccountRepo.save(individualAccount);\r\n\r\n        // Credit Master Account\r\n        MasterAccount masterAccount = masterAccountRepo.findByAccountNumber(masterAccountNumber)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Master account not found: \" + masterAccountNumber));\r\n        masterAccount.setBalance(masterAccount.getBalance().add(amount));\r\n        masterAccountRepo.save(masterAccount);\r\n\r\n        createAndSaveLedgerEntry(description, individualAccountNumber, masterAccountNumber, amount, loanApp);\r\n    }\r\n\r\n    private void transferBetweenIndividualAccounts(String fromAccount, String toAccount, BigDecimal amount,\r\n                                                 String description, LoanApplication loanApp) {\r\n        // Debit From Account (if it's a loan account)\r\n        if (fromAccount.startsWith(\"LN\")) {\r\n            LoanAccount fromLoanAccount = loanAccountRepo.findByLoanAccountNumber(fromAccount)\r\n                .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Account not found: \" + fromAccount));\r\n            fromLoanAccount.setCurrentBalance(fromLoanAccount.getCurrentBalance().subtract(amount));\r\n            loanAccountRepo.save(fromLoanAccount);\r\n        }\r\n\r\n        // Credit To Account (if it's a loan account)\r\n        if (toAccount.startsWith(\"LN\")) {\r\n            LoanAccount toLoanAccount = loanAccountRepo.findByLoanAccountNumber(toAccount)\r\n                .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Account not found: \" + toAccount));\r\n            toLoanAccount.setCurrentBalance(toLoanAccount.getCurrentBalance().add(amount));\r\n            loanAccountRepo.save(toLoanAccount);\r\n        }\r\n\r\n        createAndSaveLedgerEntry(description, fromAccount, toAccount, amount, loanApp);\r\n    }\r\n\r\n    private void updateLoanAccountStatusToDisbursed(String loanAccountNumber) {\r\n        LoanAccount loanAccount = loanAccountRepo.findByLoanAccountNumber(loanAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Loan account not found: \" + loanAccountNumber));\r\n        loanAccount.setStatus(LoanAccount.LoanStatus.DISBURSED);\r\n        loanAccountRepo.save(loanAccount);\r\n        log.info(\"Loan account {} status updated to DISBURSED\", loanAccountNumber);\r\n    }\r\n\r\n    private void createAndSaveLedgerEntry(String particulars, String fromAccount, String toAccount, \r\n                                        BigDecimal amount, LoanApplication loanApp) {\r\n        // Delegate ledger row creation to LedgerService which ensures balanced entries.\r\n        ledgerService.recordTransfer(particulars, fromAccount, toAccount, amount, loanApp);\r\n    }\r\n}"
+}
+```
+User decision: **accepted**
+
+Status: **completed**
+
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="generic" data-tool-name="read_lints">
+<details>
+          <summary>Tool use: **read_lints** • Read lints for 1 file</summary>
+      
+Lint paths:
+
+- `src/main/java/com/example/authentication/service/FinalApprovalService.java`
+
+Lint results
+
+Lint errors for `src/main/java/com/example/authentication/service/FinalApprovalService.java`
+
+
+| Message | Range | Severity |
+|-------|-------|----------|
+| The import com.example.authentication.repository.TransactionLedgerRepository is never used | 15:8-15:73 | DIAGNOSTIC_SEVERITY_WARNING |
+
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="unknown" data-tool-name="apply_patch">
+<details>
+<summary>Tool use: **apply_patch**</summary>
+
+
+Parameters:
+
+```json
+{
+  "relativeWorkspacePath": "src/main/java/com/example/authentication/service/FinalApprovalService.java"
+}
+```
+Additional data:
+
+```json
+{
+  "codeblockId": "35142376-a568-40c2-bf1c-9e37e90812a1"
+}
+```
+Result:
+
+```json
+{
+  "diff": {
+    "chunks": [
+      {
+        "diffString": "  import com.example.authentication.repository.LoanApplicationRepository;\r\n  import com.example.authentication.repository.MasterAccountRepository;\r\n- import com.example.authentication.repository.TransactionLedgerRepository;\r\n  import com.example.authentication.repository.LoanTransactionRepository;\r\n  \r",
+        "oldStart": 13,
+        "newStart": 13,
+        "oldLines": 5,
+        "newLines": 4,
+        "linesRemoved": 1
+      }
+    ],
+    "editor": "EDITOR_AI"
+  },
+  "shouldAutoFixLints": true,
+  "resultForModel": "Success. Updated the following files:\nM src/main/java/com/example/authentication/service/FinalApprovalService.java",
+  "contentsAfterEdit": "package com.example.authentication.service;\r\n\r\nimport java.math.BigDecimal;\r\nimport java.time.LocalDateTime;\r\n\r\nimport org.springframework.beans.factory.annotation.Autowired;\r\nimport org.springframework.stereotype.Service;\r\n\r\nimport com.example.authentication.model.LoanAccount;\r\nimport com.example.authentication.model.LoanApplication;\r\nimport com.example.authentication.model.MasterAccount;\r\nimport com.example.authentication.repository.LoanAccountRepository;\r\nimport com.example.authentication.repository.LoanApplicationRepository;\r\nimport com.example.authentication.repository.MasterAccountRepository;\r\nimport com.example.authentication.repository.LoanTransactionRepository;\r\n\r\nimport jakarta.transaction.Transactional;\r\nimport lombok.extern.slf4j.Slf4j;\r\n\r\n@Slf4j\r\n@Service\r\n@Transactional\r\npublic class FinalApprovalService {\r\n    \r\n    @Autowired \r\n    private LoanApplicationRepository loanAppRepo;\r\n    \r\n    @Autowired \r\n    private LoanAccountRepository loanAccountRepo;\r\n    \r\n    \r\n    \r\n    @Autowired\r\n    private LoanTransactionRepository loanTransactionRepo;\r\n    \r\n    @Autowired\r\n    private LedgerService ledgerService;\r\n    \r\n    @Autowired\r\n    private MasterAccountRepository masterAccountRepo;\r\n    \r\n    \r\n    @Autowired\r\n    private NotificationService notificationService;\r\n\r\n    public void processFinalApproval(Long loanApplicationId, String approverNames) {\r\n        LoanApplication loanApp = loanAppRepo.findById(loanApplicationId)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Loan application not found\"));\r\n\r\n        if (loanApp.getApprovalStatus() != LoanApplication.LoanApprovalStatus.PENDING_STAGE_3) {\r\n            throw new RuntimeException(\"Loan must be in PENDING_STAGE_3 for final approval\");\r\n        }\r\n\r\n        // MODULE 8: Create all required accounts\r\n        createRequiredAccounts(loanApp, approverNames);\r\n        \r\n        // MODULE 9: Execute fund movements with proper accounting\r\n        executeFundMovements(loanApp);\r\n\r\n        // Update loan application status\r\n        loanApp.setApprovalStatus(LoanApplication.LoanApprovalStatus.APPROVED);\r\n        loanAppRepo.save(loanApp);\r\n\r\n        // Send approval notification\r\n        notificationService.sendLoanApprovedNotification(loanApp);\r\n    }\r\n\r\n    private void createRequiredAccounts(LoanApplication loanApp, String approverNames) {\r\n        String baseAccountNumber = \"LN\" + loanApp.getId() + \"_\";\r\n        \r\n        // Create individual loan accounts with CORRECT statuses\r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"LOAN\", LoanAccount.AccountType.LOAN_ACCOUNT, \r\n                               loanApp.getAmount(), approverNames, LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        // Supporting accounts should use APPROVED status initially\r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"PENALTY\", LoanAccount.AccountType.PENALTY_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"MANAGEMENT\", LoanAccount.AccountType.MANAGEMENT_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"INSURANCE\", LoanAccount.AccountType.INSURANCE_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        \r\n        createAndSaveLoanAccount(loanApp, baseAccountNumber + \"INTEREST\", LoanAccount.AccountType.INTEREST_ACCOUNT, \r\n                               BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n    \r\n        if (loanApp.getLoanType() == LoanApplication.LoanType.BUSINESS) {\r\n            createAndSaveLoanAccount(loanApp, baseAccountNumber + \"SEARCH\", LoanAccount.AccountType.SEARCH_ACCOUNT, \r\n                                   BigDecimal.ZERO, \"SYSTEM\", LoanAccount.LoanStatus.APPROVED);\r\n        }\r\n    }\r\n    private void createAndSaveLoanAccount(LoanApplication loanApp, String accountNumber, \r\n                                        LoanAccount.AccountType accountType, BigDecimal amount, \r\n                                        String approverNames, LoanAccount.LoanStatus status) {\r\n        LoanAccount account = new LoanAccount();\r\n        account.setLoanAccountNumber(accountNumber);\r\n        account.setLoanApplication(loanApp);\r\n        account.setAccountType(accountType);\r\n        account.setTotalLoanAmount(amount);\r\n        account.setPrincipalAmount(amount);\r\n        account.setInterestRate(BigDecimal.ZERO);\r\n        // Initialize current balance to zero; actual disbursement updates it\r\n        account.setCurrentBalance(BigDecimal.ZERO);\r\n        account.setStatus(status);\r\n        account.setApprovalNames(approverNames);\r\n        loanAccountRepo.save(account);\r\n    }\r\n\r\n    private void executeFundMovements(LoanApplication loanApp) {\r\n        BigDecimal totalAmount = loanApp.getAmount();\r\n        \r\n        // Calculate fees (1% each)\r\n        BigDecimal managementFee = totalAmount.multiply(new BigDecimal(\"0.01\"));\r\n        BigDecimal insuranceFee = totalAmount.multiply(new BigDecimal(\"0.01\"));\r\n        BigDecimal netAmount = totalAmount.subtract(managementFee).subtract(insuranceFee);\r\n\r\n        String loanAccountNumber = \"LN\" + loanApp.getId() + \"_LOAN\";\r\n\r\n        // 1. Debit Master Loan Account, Credit Individual Loan Account\r\n        transferBetweenMasterAndIndividual(\"ML001\", loanAccountNumber, totalAmount, \r\n                                         \"Loan Principal Disbursement\", loanApp);\r\n        \r\n        // Record the disbursement as a dedicated loan transaction (tracks total disbursed and net)\r\n        try {\r\n            com.example.authentication.model.LoanTransaction loanTxn = new com.example.authentication.model.LoanTransaction();\r\n            loanTxn.setLoanApplication(loanApp);\r\n            loanTxn.setLoanAccountNumber(loanAccountNumber);\r\n            loanTxn.setDisbursedAmount(totalAmount);\r\n            loanTxn.setNetDisbursedAmount(netAmount);\r\n            loanTxn.setDisbursementDate(LocalDateTime.now());\r\n            loanTxn.setNotes(\"Initial loan disbursement recorded. Net after fees: \" + netAmount);\r\n            loanTransactionRepo.save(loanTxn);\r\n        } catch (Exception e) {\r\n            log.warn(\"Failed to persist loan transaction record for loan {}: {}\", loanApp.getId(), e.getMessage());\r\n        }\r\n\r\n        // 2. Debit Individual Loan Account, Credit Individual Management Account\r\n        transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_MANAGEMENT\", managementFee,\r\n                                        \"Management Fee (1%)\", loanApp);\r\n        \r\n        // 3. Transfer from Individual Management Account to Master Management Account\r\n        transferBetweenIndividualAndMaster(\"LN\" + loanApp.getId() + \"_MANAGEMENT\", \"MM001\", managementFee,\r\n                                         \"Management Fee Transfer\", loanApp);\r\n\r\n        // 4. Debit Individual Loan Account, Credit Individual Insurance Account\r\n        transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_INSURANCE\", insuranceFee,\r\n                                        \"Insurance Fee (1%)\", loanApp);\r\n        \r\n        // 5. Transfer from Individual Insurance Account to Master Insurance Account\r\n        transferBetweenIndividualAndMaster(\"LN\" + loanApp.getId() + \"_INSURANCE\", \"MI001\", insuranceFee,\r\n                                         \"Insurance Fee Transfer\", loanApp);\r\n\r\n        // 6. For BUSINESS LOANS: Search Fee\r\n        if (loanApp.getLoanType() == LoanApplication.LoanType.BUSINESS) {\r\n            BigDecimal searchFee = new BigDecimal(\"10000.00\");\r\n            transferBetweenIndividualAccounts(loanAccountNumber, \"LN\" + loanApp.getId() + \"_SEARCH\", searchFee,\r\n                                            \"Search Fee\", loanApp);\r\n            netAmount = netAmount.subtract(searchFee);\r\n        }\r\n\r\n        // 7. Final disbursement remains in the individual loan account (no commercial account involvement).\r\n        // The earlier steps already credited the individual loan account and deducted fees,\r\n        // so the loan account now reflects the net disbursed amount. We intentionally do not\r\n        // transfer to any commercial/customer account here.\r\n\r\n        // Update loan account status to DISBURSED\r\n        updateLoanAccountStatusToDisbursed(loanAccountNumber);\r\n    }\r\n\r\n    private void transferBetweenMasterAndIndividual(String masterAccountNumber, String individualAccountNumber, \r\n                                                  BigDecimal amount, String description, LoanApplication loanApp) {\r\n        // Debit Master Account\r\n        MasterAccount masterAccount = masterAccountRepo.findByAccountNumber(masterAccountNumber)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Master account not found: \" + masterAccountNumber));\r\n        masterAccount.setBalance(masterAccount.getBalance().subtract(amount));\r\n        masterAccountRepo.save(masterAccount);\r\n\r\n        // Credit Individual Account\r\n        LoanAccount individualAccount = loanAccountRepo.findByLoanAccountNumber(individualAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Individual account not found: \" + individualAccountNumber));\r\n        individualAccount.setCurrentBalance(individualAccount.getCurrentBalance().add(amount));\r\n        loanAccountRepo.save(individualAccount);\r\n\r\n        createAndSaveLedgerEntry(description, masterAccountNumber, individualAccountNumber, amount, loanApp);\r\n    }\r\n\r\n    private void transferBetweenIndividualAndMaster(String individualAccountNumber, String masterAccountNumber, \r\n                                                  BigDecimal amount, String description, LoanApplication loanApp) {\r\n        // Debit Individual Account\r\n        LoanAccount individualAccount = loanAccountRepo.findByLoanAccountNumber(individualAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Individual account not found: \" + individualAccountNumber));\r\n        individualAccount.setCurrentBalance(individualAccount.getCurrentBalance().subtract(amount));\r\n        loanAccountRepo.save(individualAccount);\r\n\r\n        // Credit Master Account\r\n        MasterAccount masterAccount = masterAccountRepo.findByAccountNumber(masterAccountNumber)\r\n            .orElseThrow(() -&gt; new RuntimeException(\"Master account not found: \" + masterAccountNumber));\r\n        masterAccount.setBalance(masterAccount.getBalance().add(amount));\r\n        masterAccountRepo.save(masterAccount);\r\n\r\n        createAndSaveLedgerEntry(description, individualAccountNumber, masterAccountNumber, amount, loanApp);\r\n    }\r\n\r\n    private void transferBetweenIndividualAccounts(String fromAccount, String toAccount, BigDecimal amount,\r\n                                                 String description, LoanApplication loanApp) {\r\n        // Debit From Account (if it's a loan account)\r\n        if (fromAccount.startsWith(\"LN\")) {\r\n            LoanAccount fromLoanAccount = loanAccountRepo.findByLoanAccountNumber(fromAccount)\r\n                .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Account not found: \" + fromAccount));\r\n            fromLoanAccount.setCurrentBalance(fromLoanAccount.getCurrentBalance().subtract(amount));\r\n            loanAccountRepo.save(fromLoanAccount);\r\n        }\r\n\r\n        // Credit To Account (if it's a loan account)\r\n        if (toAccount.startsWith(\"LN\")) {\r\n            LoanAccount toLoanAccount = loanAccountRepo.findByLoanAccountNumber(toAccount)\r\n                .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Account not found: \" + toAccount));\r\n            toLoanAccount.setCurrentBalance(toLoanAccount.getCurrentBalance().add(amount));\r\n            loanAccountRepo.save(toLoanAccount);\r\n        }\r\n\r\n        createAndSaveLedgerEntry(description, fromAccount, toAccount, amount, loanApp);\r\n    }\r\n\r\n    private void updateLoanAccountStatusToDisbursed(String loanAccountNumber) {\r\n        LoanAccount loanAccount = loanAccountRepo.findByLoanAccountNumber(loanAccountNumber)\r\n            .stream().findFirst().orElseThrow(() -&gt; new RuntimeException(\"Loan account not found: \" + loanAccountNumber));\r\n        loanAccount.setStatus(LoanAccount.LoanStatus.DISBURSED);\r\n        loanAccountRepo.save(loanAccount);\r\n        log.info(\"Loan account {} status updated to DISBURSED\", loanAccountNumber);\r\n    }\r\n\r\n    private void createAndSaveLedgerEntry(String particulars, String fromAccount, String toAccount, \r\n                                        BigDecimal amount, LoanApplication loanApp) {\r\n        // Delegate ledger row creation to LedgerService which ensures balanced entries.\r\n        ledgerService.recordTransfer(particulars, fromAccount, toAccount, amount, loanApp);\r\n    }\r\n}"
+}
+```
+User decision: **accepted**
+
+Status: **completed**
+
+
+</details>
+</tool-use>
+
+---
+
+<tool-use data-tool-type="generic" data-tool-name="read_lints">
+<details>
+          <summary>Tool use: **read_lints** • Read lints for 4 files</summary>
+      
+Lint paths:
+
+- `src/main/java/com/example/authentication/service/FinalApprovalService.java`
+- `src/main/java/com/example/authentication/service/LoanBalanceService.java`
+- `src/main/java/com/example/authentication/model/LoanTransaction.java`
+- `src/main/java/com/example/authentication/repository/LoanTransactionRepository.java`
+
+Lint results
+
+Lint errors for `src/main/java/com/example/authentication/service/LoanBalanceService.java`
+
+
+| Message | Range | Severity |
+|-------|-------|----------|
+| The method calculateMonthlyInterest(LoanApplication, BigDecimal) from the type LoanBalanceService is never used locally | 235:24-235:95 | DIAGNOSTIC_SEVERITY_WARNING |
+
+
+</details>
+</tool-use>
+
+---
+
+
+
+---
+
+<tool-use data-tool-type="task" data-tool-name="todo_write">
+<details><summary>Tool use: **todo_write** • Todo List</summary>
+
+- [ ] Update TransactionLedger model to include explicit debit/credit accountType and reference fields
+- [x] Prevent duplicate daily penalty ledger entries (idempotency check)
+- [x] Implement partial deduction logic for overdue loans (deduct available funds, allocate to interest then principal)
+- [ ] Add optional DB-level uniqueness guard for daily penalty writes
+- [x] Reconcile duplicate penalty ledger rows
+- [x] Add debit/credit filter and compute debit/credit totals for transaction endpoints
+- [x] Fix loan status update logic to use outstanding total repayment
+- [x] Add LoanTransaction entity and repository and persist disbursements in FinalApprovalService
+
+</details>
+</tool-use>
+
+---
+
+Status update: I inspected repayment and disbursement flows, fixed the loan-status logic so a loan is marked completed only when the outstanding total repayment is fully covered, and added a dedicated `loan_transactions` table to record disbursements (saved during final approval). I'll summarize changes and next steps below.
+
+What I changed (code edits)
+- Loan repayment status logic
+  - File: `src/main/java/com/example/authentication/service/LoanBalanceService.java`
+  - Change: `updateBalanceAfterRepayment(...)` now determines REPAYMENT_COMPLETED by checking the outstanding total repayment (principal + total interest minus total repaid) instead of relying on the LOAN account's `currentBalance == 0`. It also transitions to REPAYMENT_ONGOING when partial repayments exist.
+  - Rationale: prevents marking loans as completed when only penalties/interest pieces were paid or when currentBalance logic was misleading.
+
+- New loan-disbursement table (dedicated loan transactions)
+  - File added: `src/main/java/com/example/authentication/model/LoanTransaction.java`
+    - Entity `loan_transactions` with fields: id, loanApplication, loanAccountNumber, disbursedAmount, netDisbursedAmount, refundedAmount, disbursementDate, refundedAt, notes.
+  - Repository: `src/main/java/com/example/authentication/repository/LoanTransactionRepository.java`
+  - Integration: `src/main/java/com/example/authentication/service/FinalApprovalService.java`
+    - After debiting master and crediting the individual loan account, a `LoanTransaction` record is persisted capturing the total disbursed amount and the net amount (after fees). This gives a clear audit of what was disbursed and what should be refunded to `ML001` if required.
+
+Why this addresses your issues
+- Misreported REPAYMENT_ COMPLETED: The loan was being marked complete based on LOAN account balance changes; that can be incorrect when penalties or interest transfers create balance effects that don't represent full repayment. The new logic uses the expected total repayment vs actual repaid to determine completion.
+- Dedicated loan transactions: You now have an explicit, auditable ledger of disbursements (total amount disbursed and net after fees). That makes it straightforward to:
+  - Reconcile how much should be returned to the Master Loan Account (`ML001`) regardless of fees/penalties.
+  - Build refund/reversal processes that reference the original disbursement record.
+
+Files I changed/added
+- Modified: `src/main/java/com/example/authentication/service/LoanBalanceService.java`
+- Modified: `src/main/java/com/example/authentication/service/FinalApprovalService.java`
+- Added: `src/main/java/com/example/authentication/model/LoanTransaction.java`
+- Added: `src/main/java/com/example/authentication/repository/LoanTransactionRepository.java`
+
+Notes, risks, and recommended next steps
+- Backfill / reconciliation: Existing loans in your DB may require a backfill to populate `loan_transactions` (for prior disbursements) and to recalculate `totalRepaid`/outstanding values before statuses are trusted. I can generate a safe SQL migration (or a Spring migration) to:
+  - Create `loan_transactions` rows from historical `ML001 -> LN*_LOAN` disbursement ledger entries.
+  - Recompute outstanding amounts and correct `LoanAccount.status` where needed.
+- Refund endpoint/process: If you want to refund the total disbursed back to `ML001` (e.g., when reversing a disbursement), I can add:
+  - A service method and admin endpoint to create balanced ledger reversal(s) using `LoanTransaction` as source of truth, and mark `refundedAmount`/`refundedAt`.
+- Tests & linter: I ran lints; only minor warnings remain (unused helper method in `LoanBalanceService`). I can clean these up or leave them.
+- DB schema: You will need to run a migration (Liquibase/Flyway or SQL) to create `loan_transactions`. I added the entity, so JPA auto-ddl (if enabled) will create it; otherwise I can produce a SQL CREATE TABLE script.
+
+Would you like me to:
+- A) Generate a safe SQL migration to backfill `loan_transactions` from historical ledger rows and correct loan statuses, or
+- B) Implement an admin refund endpoint/process that reverses disbursements back to `ML001` using `LoanTransaction` as the source of truth, or
+- C) Both A and B, or
+- D) Something else (please specify)?
+
+Which should I do next?
+
+---
+

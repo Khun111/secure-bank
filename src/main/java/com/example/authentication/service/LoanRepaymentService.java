@@ -74,7 +74,7 @@ public class LoanRepaymentService {
                  amount, loanAppId, principalPortion, monthlyInterest);
     }
     // DAILY scheduler for penalties and automatic repayments
-    @Scheduled(cron = "0 07 16 * * ?", zone = "Africa/Lagos") // Daily at midnight
+    @Scheduled(cron = "0 14 13 * * ?", zone = "Africa/Lagos") // Daily at midnight
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void processDailyRepaymentsAndPenalties() {
         LocalDate today = LocalDate.now();

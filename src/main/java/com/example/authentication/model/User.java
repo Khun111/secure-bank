@@ -5,12 +5,14 @@ import java.time.LocalDateTime;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -41,6 +43,7 @@ public class User {
     @Column(nullable = true)
     private String address;
 
+    
     @Column(nullable = false)
     private Tier tier = Tier.ONE;
 
@@ -71,12 +74,10 @@ public class User {
     @UpdateTimestamp
     private LocalDateTime updatedAt;
 
-    @Lob
-    @Column(nullable = true, columnDefinition = "LONGTEXT")
+    @Column(nullable = true, columnDefinition = "TEXT")
     private String utilityBill;
 
-    @Lob
-    @Column(nullable = true, columnDefinition = "LONGTEXT")
+    @Column(nullable = true, columnDefinition = "TEXT")
     private String passportPhoto;
 
     // @OneToOne(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)

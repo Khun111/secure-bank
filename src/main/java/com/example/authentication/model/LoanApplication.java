@@ -72,8 +72,7 @@ public class LoanApplication {
     @Column(name = "guarantor_email")
     private List<String> guarantors = new ArrayList<>();
 
-    @Lob
-    @Column(nullable = true, columnDefinition = "LONGTEXT")
+    @Column(nullable = true, columnDefinition = "TEXT")
     private String validId;
 
     // Business Loan specific fields
@@ -83,16 +82,13 @@ public class LoanApplication {
     @Column(nullable = true)
     private String businessAddress;
 
-    @Lob
-    @Column(nullable = true, columnDefinition = "LONGTEXT")
+    @Column(nullable = true, columnDefinition = "TEXT")
     private String cacDocument;
 
-    @Lob
-    @Column(nullable = true, columnDefinition = "LONGTEXT") // Only for BUSINESS loans
+    @Column(nullable = true, columnDefinition = "TEXT") // Only for BUSINESS loans
     private String collateral;
 
-    @Lob
-    @Column(nullable = true, columnDefinition = "LONGTEXT") // Only for BUSINESS loans
+    @Column(nullable = true, columnDefinition = "TEXT") // Only for BUSINESS loans
     private String guarantorCheque;
 
     @Column(nullable = false)

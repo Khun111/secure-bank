@@ -7,15 +7,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.example.authentication.model.LoanAccount;
-import com.example.authentication.model.LoanAccount.LoanStatus;
 import com.example.authentication.model.LoanApplication;
 import com.example.authentication.model.MasterAccount;
-import com.example.authentication.model.TransactionLedger;
-import com.example.authentication.model.User;
 import com.example.authentication.repository.LoanAccountRepository;
 import com.example.authentication.repository.LoanApplicationRepository;
 import com.example.authentication.repository.MasterAccountRepository;
-import com.example.authentication.repository.TransactionLedgerRepository;
+import com.example.authentication.repository.LoanTransactionRepository;
 
 import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
@@ -31,8 +28,10 @@ public class FinalApprovalService {
     @Autowired 
     private LoanAccountRepository loanAccountRepo;
     
-    @Autowired 
-    private TransactionLedgerRepository ledgerRepo;
+    
+    
+    @Autowired
+    private LoanTransactionRepository loanTransactionRepo;
     
     @Autowired
     private LedgerService ledgerService;
@@ -121,6 +120,20 @@ public class FinalApprovalService {
         // 1. Debit Master Loan Account, Credit Individual Loan Account
         transferBetweenMasterAndIndividual("ML001", loanAccountNumber, totalAmount, 
                                          "Loan Principal Disbursement", loanApp);
+        
+        // Record the disbursement as a dedicated loan transaction (tracks total disbursed and net)
+        try {
+            com.example.authentication.model.LoanTransaction loanTxn = new com.example.authentication.model.LoanTransaction();
+            loanTxn.setLoanApplication(loanApp);
+            loanTxn.setLoanAccountNumber(loanAccountNumber);
+            loanTxn.setDisbursedAmount(totalAmount);
+            loanTxn.setNetDisbursedAmount(netAmount);
+            loanTxn.setDisbursementDate(LocalDateTime.now());
+            loanTxn.setNotes("Initial loan disbursement recorded. Net after fees: " + netAmount);
+            loanTransactionRepo.save(loanTxn);
+        } catch (Exception e) {
+            log.warn("Failed to persist loan transaction record for loan {}: {}", loanApp.getId(), e.getMessage());
+        }
 
         // 2. Debit Individual Loan Account, Credit Individual Management Account
         transferBetweenIndividualAccounts(loanAccountNumber, "LN" + loanApp.getId() + "_MANAGEMENT", managementFee,

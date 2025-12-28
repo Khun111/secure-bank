@@ -56,16 +56,25 @@ public class LoanBalanceService {
         loanAccountRepo.save(loanAccount);
         
         // CORRECT STATUS UPDATES:
-        if (newBalance.compareTo(BigDecimal.ZERO) == 0) {
-            // Loan fully paid
-            loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_COMPLETED);
-            loanAccountRepo.save(loanAccount);
-            log.info("Loan {} fully paid and marked as REPAYMENT_COMPLETED", loanAppId);
-        } else if (loanAccount.getStatus() == LoanAccount.LoanStatus.DISBURSED) {
-            // First repayment - transition to ongoing
-            loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_ONGOING);
-            loanAccountRepo.save(loanAccount);
-            log.info("Loan {} status updated to REPAYMENT_ONGOING", loanAppId);
+        // Determine completion based on outstanding total repayment (principal + total interest)
+        try {
+            BigDecimal outstanding = getOutstandingTotalRepayment(loanAppId);
+            BigDecimal totalRepaid = getTotalRepaymentsMade(loanAppId);
+
+            if (outstanding.compareTo(BigDecimal.ZERO) == 0) {
+                // Loan fully paid (all expected repayment covered)
+                loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_COMPLETED);
+                loanAccountRepo.save(loanAccount);
+                log.info("Loan {} fully paid and marked as REPAYMENT_COMPLETED", loanAppId);
+            } else if (totalRepaid.compareTo(BigDecimal.ZERO) > 0 && loanAccount.getStatus() == LoanAccount.LoanStatus.DISBURSED) {
+                // Some repayment has been made, transition to ongoing
+                loanAccount.setStatus(LoanAccount.LoanStatus.REPAYMENT_ONGOING);
+                loanAccountRepo.save(loanAccount);
+                log.info("Loan {} status updated to REPAYMENT_ONGOING", loanAppId);
+            }
+        } catch (Exception e) {
+            // If any error occurs when computing outstanding amounts, log and keep existing status
+            log.warn("Unable to reconcile repayment status for loan {}: {}", loanAppId, e.getMessage());
         }
     }
     /**
